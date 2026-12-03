@@ -144,6 +144,10 @@
   .member-box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
   .member-box .names { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px; margin-top: 6px; font-size: 14px; }
 
+  .sync { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .sync.err { color: var(--danger); font-weight: 600; }
+  .loading { position: fixed; inset: 0; background: rgba(245,246,248,.96); display: flex; flex-direction: column; gap: 12px;
+             align-items: center; justify-content: center; z-index: 30; font-size: 15px; color: var(--muted); text-align: center; padding: 20px; }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2933; color: #fff;
            padding: 10px 18px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
   .toast.show { opacity: 1; }
@@ -170,6 +174,7 @@
 <header>
   <h1>📋 出席簿</h1>
   <select id="targetSelect" aria-label="クラス・講座"></select>
+  <span class="sync hidden" id="syncState"></span>
   <nav class="modes" id="modes">
     <button data-mode="input" class="active">入力</button>
     <button data-mode="confirm">確認<span class="badge hidden" id="confirmBadge"></span></button>
@@ -510,7 +515,7 @@
 
     <div class="card">
       <h2>バックアップ</h2>
-      <p class="muted">データはこのブラウザ内（localStorage）だけに保存され、外部には送信されません。ブラウザのデータを消すと失われるので、定期的にバックアップしてください。</p>
+      <p class="muted" id="backupNote">データはこのブラウザ内（localStorage）だけに保存され、外部には送信されません。ブラウザのデータを消すと失われるので、定期的にバックアップしてください。</p>
       <div class="row">
         <button class="btn" id="backupBtn">バックアップを保存（JSON）</button>
         <label class="btn">バックアップから復元<input type="file" id="restoreFile" accept=".json,application/json" hidden></label>
@@ -519,6 +524,7 @@
   </section>
 </main>
 <div class="toast" id="toast"></div>
+<div class="loading hidden" id="loading">学校のスプレッドシートから読み込んでいます…</div>
 
 <script>
 (() => {
@@ -583,16 +589,18 @@
     d.classes ||= [];
     if (!d.classes.length) d.classes.push(newClass('1-1'));
     d.classes.forEach(c => {
-      c.students ||= []; c.periods ||= 6; c.timetable ||= {}; c.teacher ||= ''; c.seating ||= newSeating();
+      c.students ||= []; c.periods ||= 6; c.timetable ||= {}; c.teacher ||= ''; c.seating ||= newSeating(); c.seating.seats ||= {};
     });
     d.courses ||= [];
-    d.courses.forEach(c => { c.studentIds ||= []; c.group ||= ''; c.teacher ||= ''; c.seating ||= newSeating(); });
+    d.courses.forEach(c => { c.studentIds ||= []; c.group ||= ''; c.teacher ||= ''; c.seating ||= newSeating(); c.seating.seats ||= {}; });
     d.records ||= {}; d.contacts ||= {}; d.courseDone ||= {};
     d.settings = { kekkaRatio: 3, lateRule: 3, terms: DEFAULT_TERMS, ...(d.settings || {}) };
     d.target ||= { kind: 'class', id: d.classes[0].id };
     return d;
   }
-  let db = load();
+  // Apps Script（学校のスプレッドシート）上で動いているか
+  const GAS = typeof google !== 'undefined' && !!(google.script && google.script.run);
+  let db = GAS ? normalize({}) : load();
   reindex();
   function load() {
     try {
@@ -601,7 +609,153 @@
     } catch (e) { console.error(e); }
     return normalize({});
   }
-  function save() { reindex(); localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }
+  function save() {
+    reindex();
+    try { localStorage.setItem(TARGET_KEY, JSON.stringify(db.target)); } catch (e) { /* 保存できなくても動作に影響なし */ }
+    if (GAS) scheduleFlush(); else localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  }
+  const TARGET_KEY = 'attendance-target';
+  function loadTarget() { try { return JSON.parse(localStorage.getItem(TARGET_KEY) || 'null'); } catch (e) { return null; } }
+
+  // ==================== 学校のスプレッドシートとの同期（Apps Script 版） ====================
+  // データを「キー → 1件」に分け（クラス・講座・クラスの1日分の記録・連絡など）、
+  // 前回同期した状態との差分（変わった項目だけ）をサーバーへ送る。他の先生の変更は定期的に取り込む。
+  const clone = o => JSON.parse(JSON.stringify(o));
+  let snapshot = {}, lastSync = 0, inFlight = false, flushTimer = null, needRender = false, gasUser = '';
+  function toEntities(d) {
+    const e = { settings: d.settings };
+    d.classes.forEach(c => { e['class:' + c.id] = c; });
+    d.courses.forEach(c => { e['course:' + c.id] = c; });
+    Object.entries(d.records).forEach(([cid, days]) => Object.entries(days).forEach(([date, r]) => { e[`rec:${cid}:${date}`] = r; }));
+    Object.entries(d.courseDone).forEach(([id, days]) => Object.entries(days).forEach(([date, r]) => { e[`cdone:${id}:${date}`] = r; }));
+    Object.entries(d.contacts).forEach(([cid, list]) => list.forEach(ct => { e[`ct:${cid}:${ct.id}`] = ct; }));
+    return e;
+  }
+  function fromEntities(e) {
+    const d = { classes: [], courses: [], records: {}, courseDone: {}, contacts: {}, settings: e.settings };
+    Object.entries(e).forEach(([k, v]) => {
+      const [t, a, ...rest] = k.split(':'); const b = rest.join(':');
+      if (t === 'class') d.classes.push(v);
+      else if (t === 'course') d.courses.push(v);
+      else if (t === 'rec') (d.records[a] ||= {})[b] = v;
+      else if (t === 'cdone') (d.courseDone[a] ||= {})[b] = v;
+      else if (t === 'ct') (d.contacts[a] ||= []).push(v);
+    });
+    Object.values(d.contacts).forEach(l => l.sort((x, y) => String(x.receivedAt).localeCompare(String(y.receivedAt))));
+    return normalize(d);
+  }
+  const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  // 項目（葉）ごとの差分。新しくできた入れ物も中身ごとに送るので、同時に作っても上書きし合わない
+  function leafDiff(a, b, path, k, ops) {
+    if (isObj(b) && (a === undefined || isObj(a))) {
+      const aa = a || {};
+      Object.keys(aa).forEach(key => { if (!(key in b)) ops.push({ k, p: [...path, key], v: null }); });
+      Object.keys(b).forEach(key => leafDiff(aa[key], b[key], [...path, key], k, ops));
+      return;
+    }
+    if (JSON.stringify(a) !== JSON.stringify(b)) ops.push({ k, p: path, v: b === undefined ? null : b });
+  }
+  function diffEntities(prev, cur) {
+    const ops = [];
+    Object.keys(prev).forEach(k => { if (!(k in cur)) ops.push({ k, del: true }); });
+    Object.entries(cur).forEach(([k, v]) => {
+      if (!(k in prev)) {
+        if (isObj(v)) { ops.push({ k, init: true }); leafDiff({}, v, [], k, ops); } else ops.push({ k, set: v });
+      } else leafDiff(prev[k], v, [], k, ops);
+    });
+    return clone(ops);
+  }
+  function same(a, b) {
+    if ((a === undefined) !== (b === undefined)) return false;
+    if (a === undefined) return true;
+    const ops = []; leafDiff(a, b, [], '', ops); return ops.length === 0;
+  }
+  function callServer(fn, ...args) {
+    return new Promise((resolve, reject) => google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args));
+  }
+  function setSync(state, msg) {
+    const el = $('syncState'); el.classList.remove('hidden');
+    el.classList.toggle('err', state === 'error');
+    el.textContent = state === 'ok' ? '☁ 保存済み' : state === 'saving' ? '☁ 保存中…' : '⚠ 保存できていません（自動で再試行します）';
+    el.title = (gasUser ? gasUser + '\n' : '') + (msg || '');
+  }
+  function scheduleFlush() {
+    clearTimeout(flushTimer); setSync('saving');
+    flushTimer = setTimeout(() => { flushTimer = null; flush(); }, 400);
+  }
+  function applyPulled(rows) {
+    if (!rows.length) return false;
+    const cur = toEntities(db); let changed = false;
+    rows.forEach(({ k, v }) => {
+      const pending = !same(snapshot[k], cur[k]); // まだ送っていない手元の変更
+      if (v) snapshot[k] = JSON.parse(v); else delete snapshot[k];
+      if (pending) return; // 手元の変更を優先（次の送信で反映される）
+      if (same(cur[k], snapshot[k])) return;
+      changed = true;
+      if (v) cur[k] = JSON.parse(v); else delete cur[k];
+    });
+    if (changed) { const t = db.target; db = fromEntities(cur); db.target = t; reindex(); }
+    return changed;
+  }
+  function flush() {
+    if (inFlight) { scheduleFlush(); return; }
+    const cur = toEntities(db);
+    const ops = diffEntities(snapshot, cur);
+    const prev = snapshot;
+    snapshot = clone(cur);
+    inFlight = true;
+    if (ops.length) setSync('saving');
+    callServer('sync', ops, lastSync).then(res => {
+      inFlight = false; lastSync = res.now; gasUser = res.user;
+      const changed = applyPulled(res.rows);
+      if (autoApplyContacts()) save();
+      else if (!flushTimer) setSync(diffEntities(snapshot, toEntities(db)).length ? 'saving' : 'ok');
+      if (!flushTimer && diffEntities(snapshot, toEntities(db)).length) scheduleFlush();
+      if (changed) safeRender();
+    }).catch(err => {
+      inFlight = false; snapshot = prev;
+      setSync('error', err && err.message ? err.message : String(err));
+      clearTimeout(flushTimer); flushTimer = setTimeout(() => { flushTimer = null; flush(); }, 15000);
+    });
+  }
+  // 入力中の欄があるときは再描画を後回しにする（他の先生の変更で入力が消えないように）
+  function safeRender() {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { needRender = true; return; }
+    render();
+  }
+  document.addEventListener('focusout', () => setTimeout(() => {
+    const a = document.activeElement;
+    if (needRender && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) { needRender = false; render(); }
+  }, 0));
+  // 家庭からの連絡（フォーム）がサーバーで追加されたら、出欠に反映する
+  function autoApplyContacts() {
+    let n = 0;
+    Object.values(db.contacts).flat().forEach(ct => { if (ct.sid && !ct.applied && IDX[ct.sid]) { applyContact(ct); n++; } });
+    return n > 0;
+  }
+  function initGas() {
+    $('loading').classList.remove('hidden');
+    $('backupNote').textContent = 'データは学校のGoogleスプレッドシートに保存され、登録された先生の間で共有されます。念のため、学期ごとなどにバックアップを保存しておくと安心です。「バックアップから復元」すると、スプレッドシートのデータが置き換わります（全員に反映）。';
+    callServer('sync', [], 0).then(res => {
+      lastSync = res.now; gasUser = res.user;
+      snapshot = {};
+      res.rows.forEach(r => { if (r.v) snapshot[r.k] = JSON.parse(r.v); });
+      db = fromEntities(clone(snapshot));
+      const t = loadTarget(); if (t) db.target = t;
+      reindex();
+      autoApplyContacts();
+      $('loading').classList.add('hidden');
+      render();
+      if (diffEntities(snapshot, toEntities(db)).length) scheduleFlush(); else setSync('ok');
+      setInterval(() => { if (!inFlight && !flushTimer && document.visibilityState === 'visible') flush(); }, 30000);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !inFlight && !flushTimer) flush(); });
+      window.addEventListener('beforeunload', e => { if (inFlight || flushTimer) { e.preventDefault(); e.returnValue = ''; } });
+    }).catch(err => {
+      $('loading').innerHTML = `<div>読み込めませんでした：${esc(err && err.message ? err.message : err)}</div>
+        <button class="btn" onclick="location.reload()">再読み込み</button>`;
+    });
+  }
 
   // ---- 対象（クラス or 講座） ----
   function tgt() {
@@ -1013,7 +1167,7 @@
         `<option value="${m.s.id}" ${m.s.id === sel ? 'selected' : ''}>${m.s.no} ${esc(m.s.name)}</option>`).join('');
     }
     if (!$('ctType').options.length) $('ctType').innerHTML = CONTACT_TYPES.map(k => `<option value="${k}">${ST[k].label}</option>`).join('');
-    const cids = cIsClass ? [tgt().obj.id] : [...new Set(members().map(m => m.c.id))];
+    const cids = cIsClass ? [tgt().obj.id, '_none'] : [...new Set(members().map(m => m.c.id))];
     const memberIds = new Set(members().map(m => m.s.id));
     const list = cids.flatMap(cid => contactsOf(cid)).filter(ct => cIsClass || memberIds.has(ct.sid))
       .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt)).slice(0, 300);
@@ -1036,9 +1190,9 @@
     const cls = db.classes.find(c => c.id === cid);
     const now = m ? dayStatus(ct.sid, ct.date) : null;
     const whoHtml = m ? `${esc(m.c.name)} ${m.s.no} ${esc(m.s.name)}` :
-      `<span style="color:var(--danger)">名簿と一致しません（${esc(cls?.name)} ${esc(ct.rawNo)} ${esc(ct.rawName)}）</span><br>
-       <select data-assign="${ct.id}"><option value="">生徒を割り当て</option>${(cls?.students || []).slice().sort((a, b) => a.no - b.no)
-        .map(x => `<option value="${x.id}">${x.no} ${esc(x.name)}</option>`).join('')}</select>`;
+      `<span style="color:var(--danger)">名簿と一致しません（${esc(cls ? cls.name : (ct.rawCls || 'クラス不明'))} ${esc(ct.rawNo)} ${esc(ct.rawName)}）</span><br>
+       <select data-assign="${ct.id}"><option value="">生徒を割り当て</option>${(cls ? [cls] : [...db.classes].sort(byName)).flatMap(c2 =>
+        c2.students.slice().sort((a, b) => a.no - b.no).map(x => `<option value="${x.id}">${cls ? '' : esc(c2.name) + ' '}${x.no} ${esc(x.name)}</option>`)).join('')}</select>`;
     const state = !m ? '—' : now === ct.type ? '<span style="color:var(--s-present)">反映済み</span>'
       : `<span style="color:var(--danger)">出欠は「${ST[now].label}」</span>`;
     return `<tr>${withDate ? `<td>${jpDate(ct.date)}</td>` : ''}<td class="left">${whoHtml}</td>
@@ -1054,8 +1208,11 @@
     });
     $(id).addEventListener('change', e => {
       const id2 = e.target.dataset.assign; if (!id2 || !e.target.value) return;
-      const ct = findContact(id2).ct; ct.sid = e.target.value; ct.applied = false;
-      reindex(); applyContact(ct); save(); render(); toast('割り当てて出欠に反映しました');
+      const f = findContact(id2); const ct = f.ct; ct.sid = e.target.value; ct.applied = false;
+      reindex();
+      const dest = IDX[ct.sid].c.id;
+      if (f.cid !== dest) { f.list.splice(f.i, 1); contactsOf(dest).push(ct); }
+      applyContact(ct); save(); render(); toast('割り当てて出欠に反映しました');
     });
   });
 
@@ -1155,7 +1312,7 @@
     const alerts = [];
     if (hrDone === false) alerts.push('HRの出欠がまだ確定されていません。');
     ps.filter(x => x.label && !x.done && date <= fmtDate(new Date())).forEach(x => alerts.push(`${x.p}限（${esc(x.label)}）の授業チェックが完了していません。`));
-    const cids = new Set(list.map(m => m.c.id));
+    const cids = new Set(list.map(m => m.c.id)); if (t.kind === 'class') cids.add('_none');
     const dayContacts = [...cids].flatMap(cid => contactsOf(cid)).filter(ct => ct.date === date && (!ct.sid ? t.kind === 'class' : list.some(m => m.s.id === ct.sid)));
     dayContacts.filter(ct => !ct.sid).forEach(ct => alerts.push(`名簿と一致しない連絡があります（${esc(ct.rawNo)} ${esc(ct.rawName)}）。下の一覧で生徒を割り当ててください。`));
     list.forEach(m => {
@@ -1759,7 +1916,7 @@
     }
     if (mode === 'settings') renderSettings();
   }
-  render();
+  if (GAS) initGas(); else render();
 })();
 </script>
 </body>
