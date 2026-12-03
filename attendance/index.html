@@ -1,0 +1,1766 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>出席簿</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1f2933; --muted: #6b7785; --line: #dde1e6;
+    --primary: #2f6fdb; --primary-weak: #e8f0fd;
+    --s-present: #2e9d5b; --s-absent: #d64545; --s-late: #e08a00; --s-early: #b5651d;
+    --s-official: #3a7bd5; --s-mourning: #6b5ca5; --s-suspend: #7a8794; --s-kekka: #c0392b;
+    --danger: #d64545;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+         background: var(--bg); color: var(--text); font-size: 15px; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 10px 16px;
+           display: flex; flex-wrap: wrap; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 10; }
+  header h1 { font-size: 18px; margin: 0; }
+  header select { margin-right: auto; max-width: 260px; }
+  .modes { display: flex; gap: 4px; }
+  .modes button { border: none; background: none; padding: 8px 14px; border-radius: 8px; font-size: 15px; cursor: pointer; color: var(--muted); }
+  .modes button.active { background: var(--primary); color: #fff; font-weight: 600; }
+  .subnav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .subnav button { border: none; background: none; padding: 8px 12px; font-size: 15px; cursor: pointer; color: var(--muted);
+                   border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  .subnav button.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+  .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff;
+           font-size: 11px; line-height: 18px; text-align: center; margin-left: 4px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 10px; }
+  .card h3 { font-size: 15px; margin: 18px 0 8px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .row + .row { margin-top: 10px; }
+  .spacer { flex: 1; }
+  select, input[type=text], input[type=date], input[type=month], input[type=number], textarea {
+    font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; }
+  textarea { width: 100%; min-height: 110px; font-size: 13px; }
+  .btn { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: inherit; }
+  .btn:hover { background: #f0f2f5; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.primary:hover { filter: brightness(0.95); }
+  .btn.danger { color: var(--danger); border-color: #f0c4c4; }
+  .btn.small { padding: 4px 10px; font-size: 13px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .hidden { display: none !important; }
+  .note { background: #f7f9fc; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+  .note ol { margin: 6px 0 0; padding-left: 20px; }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; border: none; background: #fff; padding: 7px 14px; cursor: pointer; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--primary); color: #fff; font-weight: 600; }
+
+  .periods { display: flex; flex-wrap: wrap; gap: 6px; }
+  .period-btn { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 10px;
+                cursor: pointer; text-align: center; min-width: 64px; line-height: 1.25; position: relative; color: inherit; }
+  .period-btn small { display: block; font-size: 12px; color: var(--muted); }
+  .period-btn.on { border-color: var(--primary); background: var(--primary-weak); color: var(--primary); font-weight: 600; }
+  .period-btn.done::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--s-present); }
+  .period-btn.nosubj { opacity: .5; }
+
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  .chip { padding: 4px 10px; border-radius: 999px; font-size: 13px; background: #eef0f3; }
+  .chip b { margin-left: 4px; }
+  .day-state { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+  .day-state.done { background: #e3f4ea; color: var(--s-present); }
+  .day-state.yet { background: #fdf0e0; color: var(--s-late); }
+
+  .student-list { list-style: none; margin: 0; padding: 0; }
+  .student { display: grid; grid-template-columns: 70px minmax(120px, 1fr) auto; gap: 6px 12px; align-items: center;
+             padding: 10px 4px; border-bottom: 1px solid var(--line); }
+  .student:last-child { border-bottom: none; }
+  .student .no { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  .student .name { font-weight: 600; }
+  .tag { display: inline-block; font-weight: 400; font-size: 12px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; color: #fff; }
+  .tag.grey { background: #e6e9ee; color: var(--text); }
+  .contact-note { grid-column: 2 / 4; font-size: 12px; color: #6b4e00; background: #fff6dd; border-radius: 6px; padding: 3px 8px; }
+  .status-group { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .status-btn { font: inherit; font-size: 13px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--line);
+                background: #fff; cursor: pointer; color: var(--muted); min-width: 44px; }
+  .status-btn.on { color: #fff; border-color: transparent; font-weight: 600; }
+  .status-btn:disabled { cursor: default; opacity: .8; }
+  .memo { grid-column: 2 / 4; }
+  .memo input { width: 100%; font-size: 13px; padding: 5px 8px; }
+
+  .palette { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+  .front { text-align: center; margin: 0 auto 10px; width: 40%; min-width: 120px; padding: 6px; border-radius: 6px;
+           background: #eef0f3; color: var(--muted); font-size: 13px; }
+  .seat-grid { display: grid; gap: 8px; }
+  .seat { font: inherit; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-height: 66px; padding: 6px 4px;
+          cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+          text-align: center; overflow: hidden; position: relative; color: inherit; }
+  .seat .sno { font-size: 11px; color: var(--muted); }
+  .seat .snm { font-size: 14px; font-weight: 600; line-height: 1.2; word-break: break-all; }
+  .seat .sst { font-size: 11px; font-weight: 600; }
+  .seat .mail { position: absolute; top: 2px; right: 4px; font-size: 12px; }
+  .seat.empty { background: #f7f8fa; border-style: dashed; cursor: default; }
+  .seat.marked { color: #fff; border-color: transparent; }
+  .seat.marked .sno { color: rgba(255,255,255,.85); }
+  .seat.locked { cursor: default; }
+  .unseated { margin-top: 12px; }
+
+  .table-wrap { overflow-x: auto; }
+  table.grid { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+  table.grid th, table.grid td { border: 1px solid var(--line); padding: 4px 6px; text-align: center; }
+  table.grid th { background: #f3f5f8; font-weight: 600; }
+  table.grid td.nm { text-align: left; position: sticky; left: 0; background: #fff; z-index: 1; }
+  table.grid th.nm { position: sticky; left: 0; z-index: 1; }
+  table.grid td.left, table.grid th.left { text-align: left; white-space: normal; }
+  table.grid .off { background: #f6f7f9; color: #c3c9d0; }
+  table.grid .sun { color: var(--s-absent); }
+  table.grid .sat { color: var(--s-official); }
+  table.grid .tot { background: #f8fafc; font-weight: 600; }
+  table.grid .sub { background: #eef3fb; font-weight: 600; }
+  table.grid .daystart { border-left: 2px solid #9aa5b1; }
+  table.grid td.warn { background: #fdf0e0; color: #a35f00; font-weight: 700; }
+  table.grid td.over { background: #fbe3e3; color: #b02a2a; font-weight: 700; }
+  table.grid td small { font-weight: 400; color: var(--muted); margin-left: 3px; font-size: 11px; }
+  table.wide { width: 100%; }
+  table.week td { min-width: 22px; padding: 3px 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .alert-list { margin: 0; padding-left: 20px; }
+  .alert-list li { margin: 3px 0; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .stat .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12px; color: var(--muted); }
+  .day-block { margin-bottom: 18px; }
+  .day-block h3 { margin: 0 0 6px; }
+
+  table.roster { width: 100%; border-collapse: collapse; }
+  table.roster td, table.roster th { padding: 6px; border-bottom: 1px solid var(--line); text-align: left; }
+  table.roster input[type=number] { width: 70px; }
+  table.roster input[type=text] { width: 100%; }
+  table.tt input { width: 100%; min-width: 72px; padding: 5px 6px; text-align: center; }
+  table.tt td { padding: 3px; }
+  .seat-edit { display: grid; gap: 6px; }
+  .seat-edit select { width: 100%; font-size: 13px; padding: 5px; }
+  .map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 10px 0; }
+  .map-grid label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+  .member-box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .member-box .names { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px; margin-top: 6px; font-size: 14px; }
+
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2933; color: #fff;
+           padding: 10px 18px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 640px) {
+    .student { grid-template-columns: 52px 1fr; }
+    .status-group { grid-column: 1 / 3; justify-content: flex-start; }
+    .memo, .contact-note { grid-column: 1 / 3; }
+    .seat { min-height: 56px; }
+    .seat .snm { font-size: 12px; }
+    .modes button { padding: 7px 10px; }
+  }
+  @media print {
+    header .modes, header select, .subnav, .no-print { display: none !important; }
+    body { background: #fff; }
+    .card { border: none; padding: 0; }
+    header { position: static; border: none; }
+    table.grid { font-size: 9px; }
+    .day-block { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>📋 出席簿</h1>
+  <select id="targetSelect" aria-label="クラス・講座"></select>
+  <nav class="modes" id="modes">
+    <button data-mode="input" class="active">入力</button>
+    <button data-mode="confirm">確認<span class="badge hidden" id="confirmBadge"></span></button>
+    <button data-mode="output">出力</button>
+    <button data-mode="settings">設定</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 日付バー（入力・確認） -->
+  <div class="card no-print" id="dateBar">
+    <div class="row">
+      <button class="btn" id="prevDay" aria-label="前の日">◀</button>
+      <input type="date" id="curDate">
+      <button class="btn" id="nextDay" aria-label="次の日">▶</button>
+      <button class="btn" id="todayBtn">今日</button>
+      <span id="dayState" class="day-state"></span>
+    </div>
+  </div>
+
+  <!-- ==================== 入力モード ==================== -->
+  <section id="mode-input">
+    <div class="subnav">
+      <button data-sub="check" class="active">出欠チェック</button>
+      <button data-sub="contact">欠席連絡<span class="badge hidden" id="unmatchedBadge"></span></button>
+    </div>
+
+    <div id="sub-check">
+      <div class="card">
+        <div class="row">
+          <div class="periods" id="periodBtns"></div>
+          <span class="spacer"></span>
+          <div class="seg" id="viewSeg">
+            <button data-view="list" class="on">一覧</button>
+            <button data-view="seat">座席表</button>
+          </div>
+        </div>
+        <div class="row" id="subjRow">
+          <span class="muted">この日の教科：</span>
+          <input type="text" id="subjOverride" list="subjList" style="width:140px">
+          <span class="muted">（時間割と違う場合はここで変更）</span>
+        </div>
+        <div class="summary" id="summary"></div>
+        <div class="row">
+          <button class="btn primary" id="confirmBtn"></button>
+          <span class="spacer"></span>
+          <button class="btn danger small" id="clearDay">この日の記録を削除</button>
+        </div>
+      </div>
+      <div class="card">
+        <div id="noStudents" class="muted hidden"></div>
+        <div id="listView"><ul class="student-list" id="studentList"></ul></div>
+        <div id="seatView" class="hidden">
+          <div class="palette" id="palette"></div>
+          <div class="front">教　卓（前）</div>
+          <div class="seat-grid" id="seatGrid"></div>
+          <div class="unseated muted" id="unseated"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="sub-contact" class="hidden">
+      <div class="card" id="ctFormCard">
+        <h2>連絡を登録（電話・連絡帳など）</h2>
+        <div class="row">
+          <input type="date" id="ctDate">
+          <select id="ctStudent"></select>
+          <select id="ctType"></select>
+          <input type="text" id="ctPeriod" placeholder="時限（例：3限から）" style="width:150px">
+        </div>
+        <div class="row">
+          <input type="text" id="ctReason" placeholder="理由（例：発熱のため）" style="flex:1;min-width:200px">
+          <select id="ctVia"><option>電話</option><option>連絡フォーム</option><option>メール</option><option>連絡帳</option><option>その他</option></select>
+          <button class="btn primary" id="ctAdd">登録して出欠に反映</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>家庭からの連絡フォームの回答を取り込む（全クラス一括）</h2>
+        <div class="note">
+          Googleフォームなどで保護者からの連絡を受け付け、回答の一覧をここに取り込むと、各クラスの出欠に自動で反映されます。
+          <ol>
+            <li>フォームに「日付」「クラス」「出席番号」「生徒氏名」「区分（欠席／遅刻／早退）」「時限」「理由」の質問を作る（クラスは「設定」のクラス名と同じ表記に）</li>
+            <li>回答のスプレッドシートを開き、見出し行を含めて範囲をコピー → 下の欄に貼り付け（またはCSVでダウンロードして読み込み）</li>
+            <li>列の対応を確認して「取り込む」。同じ連絡は二重に取り込まれません</li>
+          </ol>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label class="btn">CSVファイルを読み込む<input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv" hidden></label>
+          <span class="muted">または貼り付け：</span>
+        </div>
+        <textarea id="csvText" placeholder="タイムスタンプ	日付	クラス	出席番号	生徒氏名	区分	時限	理由&#10;2026/12/03 7:12:00	2026/12/03	2-1	5	山田 太郎	欠席		発熱のため"></textarea>
+        <div id="mapArea" class="hidden">
+          <div class="muted" style="margin-top:8px">列の対応（自動で推定しています。違っていたら直してください）</div>
+          <div class="map-grid" id="mapGrid"></div>
+          <div class="row"><button class="btn primary" id="importBtn">取り込む</button><span class="muted" id="importPreview"></span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="contactListTitle">受け付けた連絡（新しい順）</h2>
+        <div class="table-wrap"><table class="grid wide" id="contactTable"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 確認モード ==================== -->
+  <section id="mode-confirm" class="hidden">
+    <div class="card">
+      <h2 id="cfTitle"></h2>
+      <div class="summary" id="cfSummary" style="margin-top:0"></div>
+      <div class="summary" id="cfPeriods"></div>
+    </div>
+    <div class="card">
+      <h2>要確認</h2>
+      <div id="cfAlerts"></div>
+    </div>
+    <div class="card">
+      <h2>この日の欠席連絡</h2>
+      <div class="table-wrap"><table class="grid wide" id="cfContacts"></table></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <h2 style="margin:0">この日の出欠一覧</h2>
+        <span class="spacer"></span>
+        <label class="muted"><input type="checkbox" id="cfAll"> 全員を表示</label>
+      </div>
+      <div class="table-wrap"><table class="grid" id="cfMatrix"></table></div>
+      <div class="legend" id="cfLegend"></div>
+    </div>
+  </section>
+
+  <!-- ==================== 出力モード ==================== -->
+  <section id="mode-output" class="hidden">
+    <div class="subnav">
+      <button data-sub="week" class="active">週一覧</button>
+      <button data-sub="person">個人別</button>
+      <button data-sub="term">学期別合計</button>
+      <button data-sub="month">月間（出席簿）</button>
+      <button data-sub="kekka">欠課時数</button>
+    </div>
+
+    <!-- 期間バー（個人別・欠課時数） -->
+    <div class="card no-print" id="rangeBar">
+      <div class="row">
+        <span class="muted">期間</span>
+        <input type="date" id="rFrom"> 〜 <input type="date" id="rTo">
+        <span id="rPresets" class="row"></span>
+      </div>
+      <div class="row">
+        <span class="muted">授業の遅刻・早退</span>
+        <select id="kLateRule">
+          <option value="0">欠課に換算しない</option><option value="2">2回で欠課1</option><option value="3">3回で欠課1</option>
+          <option value="4">4回で欠課1</option><option value="5">5回で欠課1</option>
+        </select>
+        <span class="muted">／ 警告：授業時数の</span>
+        <select id="kRatio"><option value="3">1/3</option><option value="4">1/4</option><option value="5">1/5</option></select>
+        <span class="muted">を超えたら赤、その7割以上で橙</span>
+      </div>
+    </div>
+
+    <!-- 週一覧 -->
+    <div id="sub-week" class="card">
+      <div class="row no-print">
+        <button class="btn" id="prevWeek">◀ 前の週</button>
+        <input type="date" id="weekDate">
+        <button class="btn" id="nextWeek">次の週 ▶</button>
+        <button class="btn" id="thisWeek">今週</button>
+        <span class="spacer"></span>
+        <div class="seg" id="weekSeg">
+          <button data-wv="student" class="on">生徒別</button>
+          <button data-wv="school">全クラス集計</button>
+        </div>
+        <button class="btn" onclick="window.print()">印刷</button>
+      </div>
+      <h2 id="weekTitle" style="margin-top:14px"></h2>
+      <div id="weekBody"></div>
+    </div>
+
+    <!-- 個人別 -->
+    <div id="sub-person" class="card hidden">
+      <div class="row no-print">
+        <select id="personSelect"></select>
+        <button class="btn" id="prevPerson">◀</button>
+        <button class="btn" id="nextPerson">▶</button>
+        <span class="spacer"></span>
+        <button class="btn" onclick="window.print()">印刷</button>
+      </div>
+      <div id="personBody"></div>
+    </div>
+
+    <!-- 学期別合計 -->
+    <div id="sub-term" class="card hidden">
+      <div class="row no-print">
+        <span class="muted">年度</span><select id="termYear"></select>
+        <span class="spacer"></span>
+        <button class="btn" id="exportTerm">CSV出力</button>
+        <button class="btn" onclick="window.print()">印刷</button>
+      </div>
+      <h2 id="termTitle" style="margin-top:14px"></h2>
+      <div class="table-wrap"><table class="grid" id="termTable"></table></div>
+      <p class="muted">※ 出席すべき日数 ＝ 授業日数 − 忌引 − 出停。出席日数 ＝ 出席すべき日数 − 欠席。欠課は全教科の合計（遅刻・早退の換算を含む）。</p>
+    </div>
+
+    <!-- 月間 -->
+    <div id="sub-month" class="card hidden">
+      <div class="row no-print">
+        <button class="btn" id="prevMonth">◀</button>
+        <input type="month" id="monthInput">
+        <button class="btn" id="nextMonth">▶</button>
+        <span class="spacer"></span>
+        <button class="btn" id="exportMonth">CSV出力</button>
+        <button class="btn" onclick="window.print()">印刷</button>
+      </div>
+      <h2 id="monthTitle" style="margin-top:14px"></h2>
+      <div class="table-wrap"><table class="grid" id="monthTable"></table></div>
+      <div class="legend" id="monthLegend"></div>
+      <p class="muted">※ 出席すべき日数 ＝ 授業日数 − 忌引 − 出停。出席日数 ＝ 出席すべき日数 − 欠席。公欠は出席扱い。</p>
+    </div>
+
+    <!-- 欠課時数 -->
+    <div id="sub-kekka" class="card hidden">
+      <div class="row no-print">
+        <span class="spacer"></span>
+        <button class="btn" id="exportKekka">CSV出力</button>
+        <button class="btn" onclick="window.print()">印刷</button>
+      </div>
+      <h2 id="kekkaTitle" style="margin-top:6px"></h2>
+      <div class="table-wrap"><table class="grid" id="kekkaTable"></table></div>
+      <p class="muted">
+        ※ 「欠課／授業時数」。欠課には遅刻・早退の換算分を含みます。小さい「遅早」は授業の遅刻・早退の回数。<br>
+        ※ 選択科目は生徒ごとに受けている講座で数えます。その日「欠席」の生徒は全時限が自動的に欠課、「公欠・忌引・出停」の日は欠課にしません。
+      </p>
+    </div>
+  </section>
+
+  <!-- ==================== 設定 ==================== -->
+  <section id="mode-settings" class="hidden">
+    <div class="card">
+      <h2>クラス・選択講座の追加</h2>
+      <div class="row">
+        <button class="btn" id="addClass">＋ クラスを追加</button>
+        <button class="btn" id="addCourse">＋ 選択講座を追加</button>
+      </div>
+      <p class="muted">選択講座＝複数クラスの生徒が一緒に受ける授業（例：選択群「理科選択」の中に「物理」「生物」）。
+        上の「クラス・講座」で講座を選ぶと、その講座の生徒だけで出欠を取れます。</p>
+    </div>
+
+    <!-- クラスの設定 -->
+    <div id="classSettings">
+      <div class="card">
+        <h2>クラス</h2>
+        <div class="row">
+          <input type="text" id="className" placeholder="例：2-1" style="width:120px">
+          <input type="text" id="classTeacher" placeholder="担任" style="width:160px">
+          <button class="btn" id="saveClass">保存</button>
+          <span class="spacer"></span>
+          <button class="btn danger" id="deleteClass">このクラスを削除</button>
+        </div>
+        <p class="muted">クラス名は「1-1」「2-3」のように学年を先頭に付けると、全クラス集計で学年ごとの小計が出ます。連絡フォームの「クラス」欄もこの表記に合わせてください。</p>
+      </div>
+
+      <div class="card">
+        <h2>生徒名簿</h2>
+        <table class="roster">
+          <thead><tr><th style="width:90px">番号</th><th>氏名</th><th style="width:80px"></th></tr></thead>
+          <tbody id="rosterBody"></tbody>
+        </table>
+        <div class="row" style="margin-top:10px">
+          <input type="number" id="newNo" placeholder="番号" style="width:80px" min="1">
+          <input type="text" id="newName" placeholder="氏名" style="flex:1;min-width:160px">
+          <button class="btn primary" id="addStudent">追加</button>
+        </div>
+        <details style="margin-top:14px">
+          <summary class="muted" style="cursor:pointer">まとめて登録（Excelからの貼り付け可）</summary>
+          <p class="muted">1行に1人ずつ。「番号,氏名」または氏名のみ（番号は自動で連番）。タブ区切りにも対応。</p>
+          <textarea id="bulkText" placeholder="1,青木 太郎&#10;2,井上 花子&#10;3,上田 健"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn primary" id="bulkAdd">まとめて追加</button></div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>時間割</h2>
+        <div class="row">
+          <span class="muted">1日の時限数</span>
+          <select id="periodCount"></select>
+          <label class="muted"><input type="checkbox" id="useSat"> 土曜日も使う</label>
+        </div>
+        <div class="table-wrap" style="margin-top:10px"><table class="grid tt" id="ttTable"></table></div>
+        <p class="muted">教科名を入れた時限が授業として欠課時数に数えられます。選択科目の時間は、講座の<b>選択群の名前</b>（例：理科選択）を入れてください。生徒ごとに受けている講座（物理・生物など）で数えられます。</p>
+        <datalist id="subjList"></datalist>
+      </div>
+    </div>
+
+    <!-- 講座の設定 -->
+    <div id="courseSettings" class="hidden">
+      <div class="card">
+        <h2>選択講座</h2>
+        <div class="row">
+          <label class="muted">講座名 <input type="text" id="courseName" placeholder="例：物理" style="width:130px"></label>
+          <label class="muted">選択群 <input type="text" id="courseGroup" placeholder="例：理科選択" list="groupList" style="width:150px"></label>
+          <label class="muted">担当 <input type="text" id="courseTeacher" style="width:130px"></label>
+          <button class="btn" id="saveCourse">保存</button>
+          <span class="spacer"></span>
+          <button class="btn danger" id="deleteCourse">この講座を削除</button>
+        </div>
+        <datalist id="groupList"></datalist>
+        <p class="muted">同じ時間に並行して行う講座には同じ「選択群」名を付け、各クラスの時間割のその時限に選択群名を入れます。</p>
+      </div>
+      <div class="card">
+        <h2>受講する生徒 <span class="muted" id="memberCount"></span></h2>
+        <div id="memberEdit"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="seatTitle">座席表</h2>
+      <div class="row">
+        <span class="muted">縦（前後）</span><select id="seatRows"></select>
+        <span class="muted">横（列数）</span><select id="seatCols"></select>
+        <span class="spacer"></span>
+        <button class="btn" id="autoSeat">番号順に配置</button>
+        <button class="btn danger small" id="clearSeat">配置をすべて解除</button>
+      </div>
+      <p class="muted">各席で生徒を選びます（「番号順に配置」は前の左から縦に並べます）。</p>
+      <div class="front">教　卓（前）</div>
+      <div class="seat-edit" id="seatEdit"></div>
+    </div>
+
+    <div class="card">
+      <h2>学期（全クラス共通）</h2>
+      <table class="roster" style="max-width:520px">
+        <thead><tr><th>名前</th><th>開始（月-日）</th><th>終了（月-日）</th><th></th></tr></thead>
+        <tbody id="termBody"></tbody>
+      </table>
+      <div class="row" style="margin-top:8px"><button class="btn small" id="addTerm">＋ 学期を追加</button></div>
+    </div>
+
+    <div class="card">
+      <h2>バックアップ</h2>
+      <p class="muted">データはこのブラウザ内（localStorage）だけに保存され、外部には送信されません。ブラウザのデータを消すと失われるので、定期的にバックアップしてください。</p>
+      <div class="row">
+        <button class="btn" id="backupBtn">バックアップを保存（JSON）</button>
+        <label class="btn">バックアップから復元<input type="file" id="restoreFile" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const STORAGE_KEY = 'attendance-book-v3';
+  const STATUSES = [
+    { key: 'present',  label: '出席', mark: '',   color: 'var(--s-present)' },
+    { key: 'absent',   label: '欠席', mark: '欠', color: 'var(--s-absent)' },
+    { key: 'late',     label: '遅刻', mark: '遅', color: 'var(--s-late)' },
+    { key: 'early',    label: '早退', mark: '早', color: 'var(--s-early)' },
+    { key: 'official', label: '公欠', mark: '公', color: 'var(--s-official)' },
+    { key: 'mourning', label: '忌引', mark: '忌', color: 'var(--s-mourning)' },
+    { key: 'suspend',  label: '出停', mark: '停', color: 'var(--s-suspend)' },
+  ];
+  const ST = Object.fromEntries(STATUSES.map(s => [s.key, s]));
+  const PSTATUSES = [
+    { key: 'present', label: '出席', mark: '',   color: 'var(--s-present)' },
+    { key: 'kekka',   label: '欠課', mark: '欠', color: 'var(--s-kekka)' },
+    { key: 'late',    label: '遅刻', mark: '遅', color: 'var(--s-late)' },
+    { key: 'early',   label: '早退', mark: '早', color: 'var(--s-early)' },
+  ];
+  const PST = Object.fromEntries(PSTATUSES.map(s => [s.key, s]));
+  const CONTACT_TYPES = ['absent', 'late', 'early', 'mourning'];
+  const EXEMPT = ['official', 'mourning', 'suspend'];
+  const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  const DEFAULT_TERMS = [
+    { name: '1学期', start: '04-01', end: '08-31' },
+    { name: '2学期', start: '09-01', end: '12-31' },
+    { name: '3学期', start: '01-01', end: '03-31' },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const fmtDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parseDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const addDays = (s, n) => { const d = parseDate(s); d.setDate(d.getDate() + n); return fmtDate(d); };
+  const wdOf = s => parseDate(s).getDay();
+  const jpDate = s => { const d = parseDate(s); return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`; };
+  const norm = s => String(s ?? '').normalize('NFKC').replace(/[\s　]/g, '');
+  const range = (a, b) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
+  const options = (from, to, sel) => range(from, to).map(n => `<option value="${n}" ${n === sel ? 'selected' : ''}>${n}</option>`).join('');
+  const byName = (a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true });
+  const fiscalYear = d => d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  const csvLine = arr => arr.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',');
+
+  // ==================== データ ====================
+  // classes[]: { id, name, teacher, students:[{id,no,name}], periods, useSat, timetable:{"曜-限":"教科 or 選択群"}, seating:{rows,cols,seats:{sid:{r,c}}} }
+  // courses[]: { id, name, group, teacher, studentIds:[], seating }
+  // records[classId][date] = { att:{sid:{s,memo}}, kk:{限:{sid:'kekka'|'late'|'early'}}, subj:{限:"教科"}, done:{限:true} }
+  // courseDone[courseId][date] = {限:true}
+  // contacts[classId] = [{ id, date, sid, rawNo, rawName, type, period, reason, via, receivedAt, applied }]
+  const newSeating = () => ({ rows: 6, cols: 6, seats: {} });
+  const newClass = name => ({ id: uid(), name, teacher: '', students: [], periods: 6, useSat: false, timetable: {}, seating: newSeating() });
+  let IDX = {};
+  function reindex() {
+    IDX = {};
+    db.classes.forEach(c => c.students.forEach(s => { IDX[s.id] = { s, c }; }));
+  }
+  function normalize(d) {
+    d.classes ||= [];
+    if (!d.classes.length) d.classes.push(newClass('1-1'));
+    d.classes.forEach(c => {
+      c.students ||= []; c.periods ||= 6; c.timetable ||= {}; c.teacher ||= ''; c.seating ||= newSeating();
+    });
+    d.courses ||= [];
+    d.courses.forEach(c => { c.studentIds ||= []; c.group ||= ''; c.teacher ||= ''; c.seating ||= newSeating(); });
+    d.records ||= {}; d.contacts ||= {}; d.courseDone ||= {};
+    d.settings = { kekkaRatio: 3, lateRule: 3, terms: DEFAULT_TERMS, ...(d.settings || {}) };
+    d.target ||= { kind: 'class', id: d.classes[0].id };
+    return d;
+  }
+  let db = load();
+  reindex();
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) { const d = JSON.parse(raw); if (d && Array.isArray(d.classes)) return normalize(d); }
+    } catch (e) { console.error(e); }
+    return normalize({});
+  }
+  function save() { reindex(); localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }
+
+  // ---- 対象（クラス or 講座） ----
+  function tgt() {
+    const t = db.target;
+    if (t.kind === 'course') {
+      const o = db.courses.find(x => x.id === t.id);
+      if (o) return { kind: 'course', obj: o, name: `${o.name}${o.group ? '（' + o.group + '）' : ''}` };
+    }
+    const c = db.classes.find(x => x.id === t.id) || db.classes[0];
+    db.target = { kind: 'class', id: c.id };
+    return { kind: 'class', obj: c, name: c.name };
+  }
+  const isCourse = () => tgt().kind === 'course';
+  function members() {
+    const t = tgt();
+    if (t.kind === 'class') return [...t.obj.students].sort((a, b) => a.no - b.no).map(s => ({ s, c: t.obj }));
+    return t.obj.studentIds.map(id => IDX[id]).filter(Boolean)
+      .sort((a, b) => byName(a.c, b.c) || a.s.no - b.s.no);
+  }
+  const who = m => isCourse() ? `${m.c.name}-${m.s.no}` : `${m.s.no}`;
+  const whoFull = m => `${isCourse() ? m.c.name + ' ' : ''}${m.s.no} ${m.s.name}`;
+
+  // ---- 記録アクセス ----
+  const recOf = (cid, date) => db.records[cid]?.[date];
+  const ensureRec = (cid, date) => {
+    const R = (db.records[cid] ||= {}); const r = (R[date] ||= {});
+    r.att ||= {}; r.kk ||= {}; r.subj ||= {}; r.done ||= {};
+    return r;
+  };
+  const groupSet = () => new Set(db.courses.map(x => x.group).filter(Boolean));
+  function classSubject(c, date, p) {
+    const r = recOf(c.id, date);
+    if (r?.subj && p in r.subj) return r.subj[p];
+    return c.timetable[`${wdOf(date)}-${p}`] || '';
+  }
+  function studentSubject(sid, date, p) {
+    const c = IDX[sid].c; const v = classSubject(c, date, p);
+    if (!v) return '';
+    const co = db.courses.find(x => x.group === v && x.studentIds.includes(sid));
+    return co ? co.name : v;
+  }
+  const dayStatus = (sid, date) => recOf(IDX[sid].c.id, date)?.att?.[sid]?.s || 'present';
+  const dayMemo = (sid, date) => recOf(IDX[sid].c.id, date)?.att?.[sid]?.memo || '';
+  function pState(sid, date, p) {
+    const st = dayStatus(sid, date);
+    if (st === 'absent') return 'auto';
+    if (EXEMPT.includes(st)) return 'exempt';
+    return recOf(IDX[sid].c.id, date)?.kk?.[p]?.[sid] || 'present';
+  }
+  const courseMeets = (co, date, p) => co.studentIds.some(id => IDX[id] && classSubject(IDX[id].c, date, p) === co.group);
+  const coursePeriods = co => Math.max(0, ...co.studentIds.map(id => IDX[id]?.c.periods || 0));
+  const courseDone = (co, date, p) => !!db.courseDone[co.id]?.[date]?.[p];
+  function classPeriodDone(c, date, p) {
+    if (recOf(c.id, date)?.done?.[p]) return true;
+    const v = classSubject(c, date, p);
+    if (v && groupSet().has(v)) {
+      const cs = db.courses.filter(x => x.group === v && x.studentIds.some(id => IDX[id]?.c.id === c.id));
+      return cs.length > 0 && cs.every(x => courseDone(x, date, p));
+    }
+    return false;
+  }
+  // 対象から見たその生徒のその時限の教科（講座対象なら、その講座の時だけ）
+  function cellSubject(m, date, p) {
+    const subj = studentSubject(m.s.id, date, p);
+    if (isCourse() && subj !== tgt().obj.name) return '';
+    return subj;
+  }
+  function targetPeriods(date) {
+    const t = tgt();
+    if (t.kind === 'class') return range(1, t.obj.periods).map(p => ({ p, label: classSubject(t.obj, date, p), done: classPeriodDone(t.obj, date, p) }));
+    return range(1, coursePeriods(t.obj)).map(p => ({ p, label: courseMeets(t.obj, date, p) ? t.obj.name : '', done: courseDone(t.obj, date, p) }));
+  }
+  const maxPeriods = () => isCourse() ? coursePeriods(tgt().obj) : tgt().obj.periods;
+  const contactsOf = cid => (db.contacts[cid] ||= []);
+  const contactsFor = (sid, date) => (db.contacts[IDX[sid]?.c.id] || []).filter(c => c.date === date && c.sid === sid);
+
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+  function download(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // ==================== 集計の共通関数 ====================
+  function dayStats(sid, from, to) {
+    const c = IDX[sid].c; const R = db.records[c.id] || {};
+    const cnt = Object.fromEntries(STATUSES.map(s => [s.key, 0])); let days = 0;
+    for (const [date, r] of Object.entries(R)) {
+      if ((from && date < from) || (to && date > to)) continue;
+      days++; cnt[r.att?.[sid]?.s || 'present']++;
+    }
+    const should = days - cnt.mourning - cnt.suspend;
+    return { days, cnt, should, attended: should - cnt.absent };
+  }
+  function kekkaStats(sid, from, to) {
+    const c = IDX[sid].c; const R = db.records[c.id] || {}; const out = {};
+    for (const date of Object.keys(R)) {
+      if ((from && date < from) || (to && date > to)) continue;
+      for (let p = 1; p <= c.periods; p++) {
+        const subj = studentSubject(sid, date, p); if (!subj) continue;
+        const o = (out[subj] ||= { h: 0, k: 0, le: 0 }); o.h++;
+        const k = pState(sid, date, p);
+        if (k === 'auto' || k === 'kekka') o.k++; else if (k === 'late' || k === 'early') o.le++;
+      }
+    }
+    const rule = db.settings.lateRule;
+    Object.values(out).forEach(o => { o.n = o.k + (rule ? Math.floor(o.le / rule) : 0); });
+    return out;
+  }
+  function subjectOrder(list) {
+    const seen = [];
+    const add = s => { if (s && !seen.includes(s)) seen.push(s); };
+    const classes = [...new Set(list.map(m => m.c))];
+    classes.forEach(c => range(1, c.periods).forEach(p => range(1, 6).forEach(wd => {
+      const v = c.timetable[`${wd}-${p}`]; if (!v) return;
+      if (groupSet().has(v)) db.courses.filter(x => x.group === v).forEach(x => add(x.name)); else add(v);
+    })));
+    return seen;
+  }
+  const kekkaClass = (n, h) => { const lim = h / db.settings.kekkaRatio; return n > lim ? 'over' : (n > 0 && n >= lim * 0.7 ? 'warn' : ''); };
+  function termRanges(fy) {
+    return db.settings.terms.map(t => {
+      const sm = Number(t.start.slice(0, 2)), em = Number(t.end.slice(0, 2));
+      return { name: t.name, from: `${sm >= 4 ? fy : fy + 1}-${t.start}`, to: `${em >= 4 ? fy : fy + 1}-${t.end}` };
+    });
+  }
+
+  // ==================== モード切替 ====================
+  let mode = 'input';
+  const sub = { input: 'check', output: 'week' };
+  $('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.mode; render(); });
+  document.querySelectorAll('.subnav').forEach(nav => nav.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; sub[mode] = b.dataset.sub; render();
+  }));
+
+  function renderTargetSelect() {
+    const t = db.target;
+    const cl = [...db.classes].sort(byName);
+    const co = [...db.courses].sort((a, b) => (a.group || '').localeCompare(b.group || '', 'ja') || byName(a, b));
+    $('targetSelect').innerHTML = `<optgroup label="クラス">${cl.map(c =>
+      `<option value="class:${c.id}" ${t.kind === 'class' && t.id === c.id ? 'selected' : ''}>${esc(c.name)}${c.teacher ? '（' + esc(c.teacher) + '）' : ''}</option>`).join('')}</optgroup>` +
+      (co.length ? `<optgroup label="選択講座">${co.map(c =>
+        `<option value="course:${c.id}" ${t.kind === 'course' && t.id === c.id ? 'selected' : ''}>${esc(c.name)}${c.group ? '（' + esc(c.group) + '）' : ''}</option>`).join('')}</optgroup>` : '');
+  }
+  $('targetSelect').addEventListener('change', e => {
+    const [kind, id] = e.target.value.split(':'); db.target = { kind, id }; period = 0; save(); render();
+  });
+
+  // ==================== 日付バー ====================
+  $('curDate').value = fmtDate(new Date());
+  const curDate = () => $('curDate').value || fmtDate(new Date());
+  $('prevDay').onclick = () => { $('curDate').value = addDays(curDate(), -1); render(); };
+  $('nextDay').onclick = () => { $('curDate').value = addDays(curDate(), 1); render(); };
+  $('todayBtn').onclick = () => { $('curDate').value = fmtDate(new Date()); render(); };
+  $('curDate').addEventListener('change', render);
+
+  function renderDateState() {
+    const date = curDate(); const ps = targetPeriods(date).filter(x => x.label);
+    const checked = ps.filter(x => x.done).length;
+    let txt, ok;
+    if (isCourse()) { txt = `${WEEK[wdOf(date)]}曜　授業チェック ${checked}/${ps.length}`; ok = checked === ps.length; }
+    else {
+      const rec = recOf(tgt().obj.id, date);
+      txt = `${WEEK[wdOf(date)]}曜　HR出欠 ${rec ? '入力済み' : '未入力'}` + (ps.length ? `　授業チェック ${checked}/${ps.length}` : '');
+      ok = !!rec && checked === ps.length;
+    }
+    $('dayState').textContent = txt; $('dayState').className = 'day-state ' + (ok ? 'done' : 'yet');
+  }
+
+  // ==================== 入力：出欠チェック ====================
+  let period = 0, view = 'list', palHR = 'absent', palP = 'kekka';
+  $('viewSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; view = b.dataset.view; render(); });
+  $('periodBtns').addEventListener('click', e => { const b = e.target.closest('.period-btn'); if (!b) return; period = Number(b.dataset.p); render(); });
+  $('palette').addEventListener('click', e => {
+    const b = e.target.closest('.status-btn'); if (!b) return;
+    if (period === 0) palHR = b.dataset.st; else palP = b.dataset.st; render();
+  });
+  $('subjOverride').addEventListener('change', e => {
+    const c = tgt().obj; const date = curDate(); const rec = ensureRec(c.id, date);
+    const v = e.target.value.trim();
+    const base = c.timetable[`${wdOf(date)}-${period}`] || '';
+    if (v === base) delete rec.subj[period]; else rec.subj[period] = v;
+    save(); render(); toast(v ? `${period}限を「${v}」にしました` : `${period}限を授業なしにしました`);
+  });
+  $('confirmBtn').onclick = () => {
+    const t = tgt(); const date = curDate();
+    if (t.kind === 'class') {
+      const rec = ensureRec(t.obj.id, date);
+      if (period > 0) rec.done[period] = true;
+    } else {
+      ((db.courseDone[t.obj.id] ||= {})[date] ||= {})[period] = true;
+      new Set(members().map(m => m.c.id)).forEach(cid => ensureRec(cid, date));
+    }
+    save(); render();
+    toast(period === 0 ? '出欠を確定しました（未選択の生徒は出席）' : `${period}限のチェックを完了しました`);
+  };
+  $('clearDay').onclick = () => {
+    const c = tgt().obj; const date = curDate();
+    if (!recOf(c.id, date)) return toast('この日の記録はありません');
+    if (!confirm(`${c.name} の ${date} の出欠・授業チェックの記録をすべて削除しますか？\n（欠席連絡は残ります）`)) return;
+    delete db.records[c.id][date];
+    contactsOf(c.id).forEach(ct => { if (ct.date === date) ct.applied = false; });
+    save(); render(); toast('削除しました');
+  };
+
+  function setStatus(sid, st) {
+    const rec = ensureRec(IDX[sid].c.id, curDate());
+    const r = rec.att[sid] || {}; r.s = st;
+    if (st === 'present' && !r.memo) delete rec.att[sid]; else rec.att[sid] = r;
+    save(); render();
+  }
+  function setPState(sid, st) {
+    const date = curDate(); const cur = pState(sid, date, period);
+    if (cur === 'auto' || cur === 'exempt') return;
+    const rec = ensureRec(IDX[sid].c.id, date); const m = (rec.kk[period] ||= {});
+    if (st === 'present') delete m[sid]; else m[sid] = st;
+    save(); render();
+  }
+
+  function renderCheck() {
+    const date = curDate(); const t = tgt(); const list = members();
+    const ps = targetPeriods(date);
+    if (t.kind === 'course' && period === 0) period = (ps.find(x => x.label) || ps[0] || { p: 1 }).p;
+    if (period > ps.length) period = t.kind === 'class' ? 0 : 1;
+
+    let html = '';
+    if (t.kind === 'class') html += `<button class="period-btn ${period === 0 ? 'on' : ''} ${recOf(t.obj.id, date) ? 'done' : ''}" data-p="0">HR<small>日の出欠</small></button>`;
+    html += ps.map(x => `<button class="period-btn ${period === x.p ? 'on' : ''} ${x.done ? 'done' : ''} ${x.label ? '' : 'nosubj'}" data-p="${x.p}">
+      ${x.p}限<small>${esc(x.label) || '—'}</small></button>`).join('');
+    $('periodBtns').innerHTML = html;
+    $('subjRow').classList.toggle('hidden', !(t.kind === 'class' && period > 0));
+    if (t.kind === 'class' && period > 0) $('subjOverride').value = classSubject(t.obj, date, period);
+    $('confirmBtn').textContent = period === 0 ? 'この日の出欠を確定（未選択は出席）' : `${period}限のチェックを完了`;
+    $('clearDay').classList.toggle('hidden', t.kind !== 'class');
+
+    document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+    $('listView').classList.toggle('hidden', view !== 'list');
+    $('seatView').classList.toggle('hidden', view !== 'seat');
+    $('noStudents').classList.toggle('hidden', list.length > 0);
+    $('noStudents').textContent = t.kind === 'class' ? '名簿に生徒がいません。「設定」で生徒を登録してください。'
+      : 'この講座に受講生徒が登録されていません。「設定」で生徒を選んでください。';
+
+    if (period === 0) {
+      const counts = Object.fromEntries(STATUSES.map(s => [s.key, 0]));
+      list.forEach(m => counts[dayStatus(m.s.id, date)]++);
+      $('summary').innerHTML = `<span class="chip">在籍<b>${list.length}</b></span>` +
+        STATUSES.map(s => `<span class="chip" style="color:${s.color}">${s.label}<b>${counts[s.key]}</b></span>`).join('');
+    } else {
+      const g = { kekka: [], late: [], early: [] };
+      list.forEach(m => { const k = pState(m.s.id, date, period); if (k === 'auto') g.kekka.push(m); else if (g[k]) g[k].push(m); });
+      $('summary').innerHTML = ['kekka', 'late', 'early'].map(k =>
+        `<span class="chip" style="color:${PST[k].color}">${PST[k].label}<b>${g[k].length}</b></span>` +
+        (g[k].length ? `<span class="muted">${g[k].map(m => esc(whoFull(m))).join('、')}</span>` : '')).join('');
+    }
+    if (view === 'list') renderList(list); else renderSeats(list);
+  }
+
+  const statusTag = st => st === 'present' ? '' : `<span class="tag" style="background:${ST[st].color}">${ST[st].label}</span>`;
+  const contactText = (sid, date) => contactsFor(sid, date).map(ct =>
+    `📩 ${ST[ct.type].label}${ct.period ? '（' + esc(ct.period) + '）' : ''}${ct.reason ? '：' + esc(ct.reason) : ''}（${esc(ct.via)}）`).join('　');
+
+  function renderList(list) {
+    const date = curDate(); const t = tgt();
+    $('studentList').innerHTML = list.map(m => {
+      const sid = m.s.id; const st = dayStatus(sid, date); const memo = dayMemo(sid, date);
+      const ctx = contactText(sid, date);
+      const ctHtml = ctx ? `<div class="contact-note">${ctx}</div>` : '';
+      if (period === 0) {
+        return `<li class="student" data-id="${sid}">
+          <span class="no">${esc(who(m))}</span>
+          <span class="name">${esc(m.s.name)}</span>
+          <div class="status-group">${STATUSES.map(x =>
+            `<button class="status-btn ${st === x.key ? 'on' : ''}" data-st="${x.key}" style="${st === x.key ? 'background:' + x.color : ''}">${x.label}</button>`).join('')}</div>
+          ${ctHtml}
+          <div class="memo ${st === 'present' && !memo ? 'hidden' : ''}"><input type="text" placeholder="メモ（理由・時刻など）" value="${esc(memo)}"></div>
+        </li>`;
+      }
+      const k = pState(sid, date, period);
+      const subjTag = (() => {
+        if (t.kind !== 'class') return '';
+        const own = studentSubject(sid, date, period), base = classSubject(t.obj, date, period);
+        return own && own !== base ? `<span class="tag grey">${esc(own)}</span>` : '';
+      })();
+      const btns = k === 'auto' ? `<button class="status-btn on" disabled style="background:${PST.kekka.color}">欠課（欠席）</button>`
+        : k === 'exempt' ? `<button class="status-btn" disabled>対象外（${ST[st].label}）</button>`
+        : PSTATUSES.map(x => `<button class="status-btn ${k === x.key ? 'on' : ''}" data-pst="${x.key}" style="${k === x.key ? 'background:' + x.color : ''}">${x.label}</button>`).join('');
+      return `<li class="student" data-id="${sid}">
+        <span class="no">${esc(who(m))}</span>
+        <span class="name">${esc(m.s.name)}${subjTag}${statusTag(st)}</span>
+        <div class="status-group">${btns}</div>
+        ${ctHtml}
+      </li>`;
+    }).join('');
+  }
+
+  function renderSeats(list) {
+    const seating = tgt().obj.seating;
+    const pal = period === 0 ? STATUSES.slice(1) : PSTATUSES.slice(1);
+    const cur = period === 0 ? palHR : palP;
+    $('palette').innerHTML = '<span class="muted">タップで付ける区分：</span>' + pal.map(x =>
+      `<button class="status-btn ${cur === x.key ? 'on' : ''}" data-st="${x.key}" style="${cur === x.key ? 'background:' + x.color : ''}">${x.label}</button>`).join('') +
+      `<span class="muted">（もう一度タップで出席に戻す${period > 0 ? '。欠席の生徒は自動で欠課' : ''}）📩＝家庭から連絡あり</span>`;
+    const ids = new Set(list.map(m => m.s.id));
+    const bySeat = {};
+    Object.entries(seating.seats).forEach(([sid, p]) => { if (ids.has(sid)) bySeat[`${p.r}-${p.c}`] = IDX[sid]; });
+    $('seatGrid').style.gridTemplateColumns = `repeat(${seating.cols}, minmax(0, 1fr))`;
+    let html = '';
+    for (let r = 0; r < seating.rows; r++) for (let c = 0; c < seating.cols; c++) {
+      const m = bySeat[`${r}-${c}`]; html += m ? seatCell(m) : '<div class="seat empty"></div>';
+    }
+    $('seatGrid').innerHTML = html;
+    const un = list.filter(m => { const p = seating.seats[m.s.id]; return !p || p.r >= seating.rows || p.c >= seating.cols; });
+    $('unseated').innerHTML = un.length ? `座席未設定の生徒（${un.length}人）：「設定」→「座席表」で配置できます。
+      <div class="seat-grid" style="grid-template-columns:repeat(auto-fill,minmax(90px,1fr));margin-top:6px">${un.map(seatCell).join('')}</div>` : '';
+  }
+  function seatCell(m) {
+    const date = curDate(); const sid = m.s.id; const st = dayStatus(sid, date);
+    let bg = '', label = '', cl = '', fg = '';
+    if (period === 0) { if (st !== 'present') { bg = ST[st].color; label = ST[st].label; cl = 'marked'; } }
+    else {
+      const k = pState(sid, date, period);
+      if (k === 'auto') { bg = PST.kekka.color; label = '欠課（欠席）'; cl = 'marked locked'; }
+      else if (k === 'exempt') { bg = ST[st].color; label = ST[st].label; cl = 'marked locked'; }
+      else if (k !== 'present') { bg = PST[k].color; label = PST[k].label; cl = 'marked'; }
+      else if (st !== 'present') { label = 'HR:' + ST[st].label; fg = ST[st].color; }
+    }
+    const mail = contactsFor(sid, date).length ? '<span class="mail" title="家庭から連絡あり">📩</span>' : '';
+    return `<button class="seat ${cl}" data-id="${sid}" style="${bg ? 'background:' + bg : ''}">${mail}
+      <span class="sno">${esc(who(m))}</span><span class="snm">${esc(m.s.name)}</span>
+      <span class="sst" style="${fg ? 'color:' + fg : ''}">${label}</span></button>`;
+  }
+
+  $('studentList').addEventListener('click', e => {
+    const btn = e.target.closest('.status-btn'); if (!btn || btn.disabled) return;
+    const sid = btn.closest('.student').dataset.id;
+    if (btn.dataset.pst) setPState(sid, btn.dataset.pst); else setStatus(sid, btn.dataset.st);
+  });
+  $('studentList').addEventListener('change', e => {
+    if (!e.target.matches('.memo input')) return;
+    const sid = e.target.closest('.student').dataset.id;
+    const rec = ensureRec(IDX[sid].c.id, curDate());
+    const r = rec.att[sid] || { s: 'present' }; r.memo = e.target.value.trim();
+    if (r.s === 'present' && !r.memo) delete rec.att[sid]; else rec.att[sid] = r;
+    save(); render();
+  });
+  $('seatView').addEventListener('click', e => {
+    const seat = e.target.closest('.seat[data-id]'); if (!seat) return;
+    const sid = seat.dataset.id; const date = curDate();
+    if (period === 0) setStatus(sid, dayStatus(sid, date) === palHR ? 'present' : palHR);
+    else setPState(sid, pState(sid, date, period) === palP ? 'present' : palP);
+  });
+
+  // ==================== 入力：欠席連絡 ====================
+  const contactMemo = ct => `連絡(${ct.via})${ct.period ? ' ' + ct.period : ''}${ct.reason ? '：' + ct.reason : ''}`;
+  function applyContact(ct) {
+    if (!ct.sid || ct.applied || !IDX[ct.sid]) return;
+    const rec = ensureRec(IDX[ct.sid].c.id, ct.date);
+    const cur = rec.att[ct.sid];
+    if (!cur || cur.s === 'present') rec.att[ct.sid] = { s: ct.type, memo: [cur?.memo, contactMemo(ct)].filter(Boolean).join(' / ') };
+    ct.applied = true;
+  }
+  function findContact(id) {
+    for (const [cid, list] of Object.entries(db.contacts)) { const i = list.findIndex(c => c.id === id); if (i >= 0) return { cid, list, i, ct: list[i] }; }
+    return null;
+  }
+  function removeContact(id) {
+    const f = findContact(id); if (!f) return;
+    const { ct, cid, list, i } = f;
+    const r = recOf(cid, ct.date)?.att?.[ct.sid];
+    if (ct.applied && r && r.s === ct.type && r.memo === contactMemo(ct)) delete recOf(cid, ct.date).att[ct.sid];
+    list.splice(i, 1);
+  }
+  function matchStudent(c, no, name) {
+    const n = parseInt(norm(no), 10); const nm = norm(name);
+    if (nm) { const s = c.students.find(s => norm(s.name) === nm); if (s) return s; }
+    if (!isNaN(n)) { const s = c.students.find(s => s.no === n); if (s && (!nm || norm(s.name).includes(nm.slice(0, 2)))) return s; }
+    return null;
+  }
+  function parseType(v) {
+    const s = norm(v);
+    if (s.includes('忌引')) return 'mourning';
+    if (s.includes('遅刻')) return 'late';
+    if (s.includes('早退')) return 'early';
+    return 'absent';
+  }
+  function parseAnyDate(v) {
+    const s = norm(v);
+    let m = s.match(/(\d{4})[\/\-年.](\d{1,2})[\/\-月.](\d{1,2})/);
+    if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+    m = s.match(/(\d{1,2})[\/月](\d{1,2})/);
+    if (m) {
+      const now = new Date(); let y = now.getFullYear(); const mo = Number(m[1]);
+      if (mo - (now.getMonth() + 1) > 6) y--; else if ((now.getMonth() + 1) - mo > 6) y++;
+      return `${y}-${pad(mo)}-${pad(m[2])}`;
+    }
+    return null;
+  }
+
+  function renderContact() {
+    const cIsClass = !isCourse();
+    $('ctFormCard').classList.toggle('hidden', !cIsClass);
+    $('ctDate').value ||= curDate();
+    if (cIsClass) {
+      const sel = $('ctStudent').value;
+      $('ctStudent').innerHTML = '<option value="">生徒を選択</option>' + members().map(m =>
+        `<option value="${m.s.id}" ${m.s.id === sel ? 'selected' : ''}>${m.s.no} ${esc(m.s.name)}</option>`).join('');
+    }
+    if (!$('ctType').options.length) $('ctType').innerHTML = CONTACT_TYPES.map(k => `<option value="${k}">${ST[k].label}</option>`).join('');
+    const cids = cIsClass ? [tgt().obj.id] : [...new Set(members().map(m => m.c.id))];
+    const memberIds = new Set(members().map(m => m.s.id));
+    const list = cids.flatMap(cid => contactsOf(cid)).filter(ct => cIsClass || memberIds.has(ct.sid))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt)).slice(0, 300);
+    $('contactListTitle').textContent = `受け付けた連絡：${tgt().name}（新しい順）`;
+    $('contactTable').innerHTML = `<thead><tr><th>日付</th><th>生徒</th><th>区分</th><th>時限</th><th>理由</th><th>方法</th><th>出欠</th><th></th></tr></thead>
+      <tbody>${list.map(ct => contactRow(ct, true)).join('') || '<tr><td colspan="8" class="muted">まだ連絡はありません</td></tr>'}</tbody>`;
+  }
+  $('ctAdd').onclick = () => {
+    const sid = $('ctStudent').value; if (!sid) return toast('生徒を選んでください');
+    const date = $('ctDate').value; if (!date) return toast('日付を入れてください');
+    const ct = { id: uid(), date, sid, type: $('ctType').value, period: $('ctPeriod').value.trim(),
+      reason: $('ctReason').value.trim(), via: $('ctVia').value, receivedAt: new Date().toISOString(), applied: false };
+    contactsOf(IDX[sid].c.id).push(ct); applyContact(ct); save();
+    $('ctReason').value = ''; $('ctPeriod').value = ''; $('ctStudent').value = '';
+    render(); toast(`${IDX[sid].s.name}：${ST[ct.type].label}を登録しました`);
+  };
+  function contactRow(ct, withDate) {
+    const m = ct.sid && IDX[ct.sid];
+    const cid = findContact(ct.id)?.cid;
+    const cls = db.classes.find(c => c.id === cid);
+    const now = m ? dayStatus(ct.sid, ct.date) : null;
+    const whoHtml = m ? `${esc(m.c.name)} ${m.s.no} ${esc(m.s.name)}` :
+      `<span style="color:var(--danger)">名簿と一致しません（${esc(cls?.name)} ${esc(ct.rawNo)} ${esc(ct.rawName)}）</span><br>
+       <select data-assign="${ct.id}"><option value="">生徒を割り当て</option>${(cls?.students || []).slice().sort((a, b) => a.no - b.no)
+        .map(x => `<option value="${x.id}">${x.no} ${esc(x.name)}</option>`).join('')}</select>`;
+    const state = !m ? '—' : now === ct.type ? '<span style="color:var(--s-present)">反映済み</span>'
+      : `<span style="color:var(--danger)">出欠は「${ST[now].label}」</span>`;
+    return `<tr>${withDate ? `<td>${jpDate(ct.date)}</td>` : ''}<td class="left">${whoHtml}</td>
+      <td style="color:${ST[ct.type].color};font-weight:600">${ST[ct.type].label}</td><td>${esc(ct.period)}</td>
+      <td class="left">${esc(ct.reason)}</td><td>${esc(ct.via)}</td><td>${state}</td>
+      <td><button class="btn danger small" data-delct="${ct.id}">削除</button></td></tr>`;
+  }
+  ['contactTable', 'cfContacts'].forEach(id => {
+    $(id).addEventListener('click', e => {
+      const cid = e.target.dataset.delct; if (!cid) return;
+      if (!confirm('この連絡を削除しますか？（連絡によって付いた出欠も元に戻します）')) return;
+      removeContact(cid); save(); render();
+    });
+    $(id).addEventListener('change', e => {
+      const id2 = e.target.dataset.assign; if (!id2 || !e.target.value) return;
+      const ct = findContact(id2).ct; ct.sid = e.target.value; ct.applied = false;
+      reindex(); applyContact(ct); save(); render(); toast('割り当てて出欠に反映しました');
+    });
+  });
+
+  // ---- CSV / 貼り付け 取り込み ----
+  const FIELDS = [
+    { key: 'date', label: '日付（必須）', hints: ['欠席日', '日付', '日にち', '対象日', '月日'] },
+    { key: 'cls', label: 'クラス', hints: ['クラス', '組', '学級'] },
+    { key: 'no', label: '出席番号', hints: ['番号', 'No'] },
+    { key: 'name', label: '生徒氏名', hints: ['氏名', '名前', '生徒'] },
+    { key: 'type', label: '区分', hints: ['区分', '種別', '連絡内容', '欠席・遅刻', '内容'] },
+    { key: 'period', label: '時限', hints: ['時限', '時間目', '何限'] },
+    { key: 'reason', label: '理由', hints: ['理由', '備考', '症状', '詳細'] },
+  ];
+  let csvRows = null;
+  function parseDelimited(text) {
+    const delim = text.split('\n')[0].includes('\t') ? '\t' : ',';
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+      else if (ch === '"' && cell === '') q = true;
+      else if (ch === delim) { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); cell = ''; if (row.some(c => c.trim())) rows.push(row); row = [];
+      } else cell += ch;
+    }
+    row.push(cell); if (row.some(c => c.trim())) rows.push(row);
+    return rows.map(r => r.map(c => c.trim()));
+  }
+  function prepareImport() {
+    const text = $('csvText').value.replace(/^﻿/, '');
+    csvRows = text.trim() ? parseDelimited(text) : null;
+    if (!csvRows || csvRows.length < 2) { $('mapArea').classList.add('hidden'); return; }
+    const header = csvRows[0]; const used = new Set();
+    $('mapGrid').innerHTML = FIELDS.map(f => {
+      const guess = header.findIndex((h, i) => !used.has(i) && !h.includes('タイムスタンプ') && f.hints.some(k => h.includes(k)));
+      if (guess >= 0) used.add(guess);
+      return `<label>${f.label}<select data-field="${f.key}"><option value="-1">（なし）</option>${header.map((h, i) =>
+        `<option value="${i}" ${i === guess ? 'selected' : ''}>${esc(h || `列${i + 1}`)}</option>`).join('')}</select></label>`;
+    }).join('');
+    $('mapArea').classList.remove('hidden');
+    $('importPreview').textContent = `${csvRows.length - 1}件の回答があります`;
+  }
+  $('csvText').addEventListener('input', prepareImport);
+  $('csvFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const buf = await f.arrayBuffer();
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (text.includes('�')) { try { text = new TextDecoder('shift_jis').decode(buf); } catch (_) { /* そのまま */ } }
+    $('csvText').value = text; prepareImport(); e.target.value = '';
+  });
+  $('importBtn').onclick = () => {
+    if (!csvRows) return;
+    const map = {}; document.querySelectorAll('#mapGrid select').forEach(s => map[s.dataset.field] = Number(s.value));
+    if (map.date < 0) return toast('「日付」の列を選んでください');
+    if (map.no < 0 && map.name < 0) return toast('「出席番号」か「生徒氏名」の列を選んでください');
+    if (map.cls < 0 && isCourse()) return toast('講座を選んでいるときは「クラス」の列が必要です');
+    const get = (row, k) => map[k] >= 0 ? (row[map[k]] ?? '') : '';
+    const keyOf = c => [c.date, c.sid || norm(c.rawNo) + norm(c.rawName), c.type, norm(c.period), norm(c.reason)].join('|');
+    const existing = new Set(Object.values(db.contacts).flat().map(keyOf));
+    let added = 0, dup = 0, noClass = 0, unmatched = 0, bad = 0;
+    csvRows.slice(1).forEach(row => {
+      let c = tgt().obj;
+      if (map.cls >= 0) { c = db.classes.find(x => norm(x.name) === norm(get(row, 'cls'))); if (!c) { noClass++; return; } }
+      const date = parseAnyDate(get(row, 'date')); if (!date) { bad++; return; }
+      const s = matchStudent(c, get(row, 'no'), get(row, 'name'));
+      const ct = { id: uid(), date, sid: s?.id || null, rawNo: get(row, 'no'), rawName: get(row, 'name'),
+        type: parseType(get(row, 'type')), period: get(row, 'period'), reason: get(row, 'reason'),
+        via: '連絡フォーム', receivedAt: new Date().toISOString(), applied: false };
+      const k = keyOf(ct); if (existing.has(k)) { dup++; return; }
+      existing.add(k); contactsOf(c.id).push(ct); applyContact(ct); added++;
+      if (!s) unmatched++;
+    });
+    save(); $('csvText').value = ''; csvRows = null; $('mapArea').classList.add('hidden'); render();
+    const msg = [`${added}件を取り込みました`, dup && `重複${dup}件はスキップ`, noClass && `クラス名が一致しない${noClass}件はスキップ`,
+      bad && `日付が読めない${bad}件はスキップ`, unmatched && `名簿と一致しない${unmatched}件は一覧で生徒を割り当ててください`].filter(Boolean).join('／');
+    toast(msg); alert(msg);
+  };
+
+  // ==================== 確認モード ====================
+  $('cfAll').addEventListener('change', render);
+  function renderConfirm() {
+    const date = curDate(); const t = tgt(); const list = members();
+    $('cfTitle').textContent = `${t.name}　${jpDate(date)} の状況`;
+    const counts = Object.fromEntries(STATUSES.map(s => [s.key, 0]));
+    list.forEach(m => counts[dayStatus(m.s.id, date)]++);
+    const hrDone = t.kind === 'class' ? !!recOf(t.obj.id, date) : null;
+    $('cfSummary').innerHTML = (hrDone === null ? '' : `<span class="day-state ${hrDone ? 'done' : 'yet'}">HR出欠 ${hrDone ? '入力済み' : '未入力'}</span>`) +
+      `<span class="chip">在籍<b>${list.length}</b></span>` +
+      STATUSES.map(s => `<span class="chip" style="color:${s.color}">${s.label}<b>${counts[s.key]}</b></span>`).join('');
+    const ps = targetPeriods(date);
+    $('cfPeriods').innerHTML = ps.filter(x => x.label).map(x =>
+      `<span class="day-state ${x.done ? 'done' : 'yet'}">${x.p}限 ${esc(x.label)}：${x.done ? '確認済み' : '未確認'}</span>`).join('') ||
+      '<span class="muted">この日の時間割（授業）が登録されていません</span>';
+
+    const alerts = [];
+    if (hrDone === false) alerts.push('HRの出欠がまだ確定されていません。');
+    ps.filter(x => x.label && !x.done && date <= fmtDate(new Date())).forEach(x => alerts.push(`${x.p}限（${esc(x.label)}）の授業チェックが完了していません。`));
+    const cids = new Set(list.map(m => m.c.id));
+    const dayContacts = [...cids].flatMap(cid => contactsOf(cid)).filter(ct => ct.date === date && (!ct.sid ? t.kind === 'class' : list.some(m => m.s.id === ct.sid)));
+    dayContacts.filter(ct => !ct.sid).forEach(ct => alerts.push(`名簿と一致しない連絡があります（${esc(ct.rawNo)} ${esc(ct.rawName)}）。下の一覧で生徒を割り当ててください。`));
+    list.forEach(m => {
+      const sid = m.s.id; const st = dayStatus(sid, date); const cts = contactsFor(sid, date);
+      if (['absent', 'late', 'early'].includes(st) && !cts.length) alerts.push(`<b>${esc(whoFull(m))}</b>：${ST[st].label}ですが、家庭からの連絡がありません。`);
+      cts.forEach(ct => { if (ct.type !== st) alerts.push(`<b>${esc(whoFull(m))}</b>：連絡は「${ST[ct.type].label}」ですが、出欠は「${ST[st].label}」です。`); });
+      if (st === 'present') {
+        const kp = range(1, m.c.periods).find(p => recOf(m.c.id, date)?.kk?.[p]?.[sid] === 'kekka');
+        if (kp) alerts.push(`<b>${esc(whoFull(m))}</b>：HRは出席ですが、${kp}限が欠課です（早退・授業不在の確認）。`);
+      }
+    });
+    $('cfAlerts').innerHTML = alerts.length ? `<ul class="alert-list">${alerts.map(a => `<li>${a}</li>`).join('')}</ul>` : '<span class="muted">確認が必要な項目はありません。</span>';
+
+    $('cfContacts').innerHTML = `<thead><tr><th>生徒</th><th>区分</th><th>時限</th><th>理由</th><th>方法</th><th>出欠</th><th></th></tr></thead>
+      <tbody>${dayContacts.map(ct => contactRow(ct, false)).join('') || '<tr><td colspan="7" class="muted">この日の連絡はありません</td></tr>'}</tbody>`;
+
+    const P = maxPeriods();
+    const rows = list.filter(m => $('cfAll').checked || dayStatus(m.s.id, date) !== 'present' || contactsFor(m.s.id, date).length ||
+      range(1, P).some(p => recOf(m.c.id, date)?.kk?.[p]?.[m.s.id]));
+    $('cfMatrix').innerHTML = `<thead><tr><th class="nm">生徒</th><th>HR</th>${ps.map(x =>
+      `<th>${x.p}限<br><span class="muted">${esc(x.label) || '—'}</span></th>`).join('')}<th>メモ・連絡</th></tr></thead>
+      <tbody>${rows.map(m => {
+        const st = dayStatus(m.s.id, date);
+        return `<tr><td class="nm">${esc(whoFull(m))}</td><td style="color:${ST[st].color};font-weight:600">${st === 'present' ? '○' : ST[st].label}</td>
+          ${ps.map(x => periodCell(m, date, x.p)).join('')}
+          <td class="left">${esc(dayMemo(m.s.id, date))}${contactsFor(m.s.id, date).length && !dayMemo(m.s.id, date) ? '📩' : ''}</td></tr>`;
+      }).join('') || `<tr><td colspan="${ps.length + 3}" class="muted">欠席・遅刻・早退・欠課の生徒はいません</td></tr>`}</tbody>`;
+    $('cfLegend').innerHTML = legendP();
+  }
+  function periodCell(m, date, p, extra = '') {
+    const subj = cellSubject(m, date, p);
+    if (!subj || !recOf(m.c.id, date)) return `<td class="off ${extra}"></td>`;
+    const k = pState(m.s.id, date, p);
+    if (k === 'auto') return `<td class="${extra}" style="color:${PST.kekka.color};font-weight:600" title="${esc(subj)}">欠</td>`;
+    if (k === 'exempt') return `<td class="muted ${extra}">−</td>`;
+    return `<td class="${extra}" style="color:${PST[k].color};font-weight:600" title="${esc(subj)}">${PST[k].mark}</td>`;
+  }
+  const legendP = () => `授業：空欄＝出席　<span style="color:${PST.kekka.color};font-weight:600">欠</span>＝欠課
+    <span style="color:${PST.late.color};font-weight:600">遅</span>＝遅刻　<span style="color:${PST.early.color};font-weight:600">早</span>＝早退　−＝公欠・忌引・出停で対象外　灰色＝授業なし・未入力`;
+
+  function renderBadges() {
+    const date = curDate();
+    const all = Object.values(db.contacts).flat();
+    const unmatched = all.filter(c => !c.sid).length;
+    $('unmatchedBadge').textContent = unmatched; $('unmatchedBadge').classList.toggle('hidden', !unmatched);
+    const ids = new Set(members().map(m => m.s.id));
+    const n = all.filter(ct => ct.date === date && ct.sid && ids.has(ct.sid) && ct.type !== dayStatus(ct.sid, date)).length;
+    $('confirmBadge').textContent = n; $('confirmBadge').classList.toggle('hidden', !n);
+  }
+
+  // ==================== 出力：期間バー ====================
+  { const fy = fiscalYear(new Date()); $('rFrom').value = `${fy}-04-01`; $('rTo').value = `${fy + 1}-03-31`; }
+  function renderRangeBar() {
+    $('kRatio').value = String(db.settings.kekkaRatio);
+    $('kLateRule').value = String(db.settings.lateRule);
+    const fy = fiscalYear(parseDate($('rFrom').value || fmtDate(new Date())));
+    $('rPresets').innerHTML = `<button class="btn small" data-from="${fy}-04-01" data-to="${fy + 1}-03-31">${fy}年度</button>` +
+      termRanges(fy).map(t => `<button class="btn small" data-from="${t.from}" data-to="${t.to}">${esc(t.name)}</button>`).join('');
+  }
+  $('rPresets').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('rFrom').value = b.dataset.from; $('rTo').value = b.dataset.to; render(); });
+  $('rFrom').addEventListener('change', render);
+  $('rTo').addEventListener('change', render);
+  $('kRatio').addEventListener('change', e => { db.settings.kekkaRatio = Number(e.target.value); save(); render(); });
+  $('kLateRule').addEventListener('change', e => { db.settings.lateRule = Number(e.target.value); save(); render(); });
+  const rangeText = () => `${$('rFrom').value.replace(/-/g, '/')} 〜 ${$('rTo').value.replace(/-/g, '/')}`;
+
+  // ==================== 出力：週一覧 ====================
+  let weekView = 'student';
+  const mondayOf = s => { const d = parseDate(s); const w = d.getDay(); d.setDate(d.getDate() - ((w + 6) % 7)); return fmtDate(d); };
+  $('weekDate').value = mondayOf(fmtDate(new Date()));
+  $('weekDate').addEventListener('change', () => { $('weekDate').value = mondayOf($('weekDate').value || fmtDate(new Date())); render(); });
+  $('prevWeek').onclick = () => { $('weekDate').value = addDays(mondayOf($('weekDate').value), -7); render(); };
+  $('nextWeek').onclick = () => { $('weekDate').value = addDays(mondayOf($('weekDate').value), 7); render(); };
+  $('thisWeek').onclick = () => { $('weekDate').value = mondayOf(fmtDate(new Date())); render(); };
+  $('weekSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; weekView = b.dataset.wv; render(); });
+
+  function weekDays(classes) {
+    const mon = mondayOf($('weekDate').value || fmtDate(new Date()));
+    const sat = addDays(mon, 5);
+    const useSat = classes.some(c => c.useSat || recOf(c.id, sat));
+    return range(0, useSat ? 5 : 4).map(i => addDays(mon, i));
+  }
+  function renderWeek() {
+    document.querySelectorAll('#weekSeg button').forEach(b => b.classList.toggle('on', b.dataset.wv === weekView));
+    if (weekView === 'school') return renderWeekSchool();
+    const list = members(); const t = tgt();
+    const days = weekDays([...new Set(list.map(m => m.c))]);
+    const P = maxPeriods();
+    $('weekTitle').textContent = `${t.name}　${jpDate(days[0])} 〜 ${jpDate(days[days.length - 1])}`;
+    const hasHR = t.kind === 'class';
+    const cols = (hasHR ? 1 : 0) + P;
+    const head1 = `<tr><th class="nm" rowspan="2">生徒</th>${days.map(d => {
+      const w = wdOf(d);
+      return `<th colspan="${cols}" class="daystart ${w === 6 ? 'sat' : ''}">${jpDate(d)}</th>`;
+    }).join('')}<th colspan="4" class="daystart">週計</th></tr>`;
+    const head2 = `<tr>${days.map(d => (hasHR ? '<th class="daystart">HR</th>' : '') +
+      range(1, P).map((p, i) => `<th class="${!hasHR && i === 0 ? 'daystart' : ''}" title="${esc(subjHead(d, p))}">${p}</th>`).join('')).join('')}
+      <th class="daystart">欠席</th><th>遅刻</th><th>早退</th><th>欠課</th></tr>`;
+    const notes = [];
+    const body = list.map(m => {
+      let ab = 0, la = 0, ea = 0, kk = 0;
+      const cells = days.map(d => {
+        let html = '';
+        const rec = recOf(m.c.id, d);
+        const st = dayStatus(m.s.id, d);
+        if (hasHR) {
+          if (!rec) html += '<td class="off daystart"></td>';
+          else {
+            const memo = dayMemo(m.s.id, d);
+            html += `<td class="daystart" style="color:${ST[st].color};font-weight:600" ${memo ? `title="${esc(memo)}"` : ''}>${ST[st].mark}</td>`;
+          }
+        }
+        if (rec) {
+          if (st === 'absent') ab++; else if (st === 'late') la++; else if (st === 'early') ea++;
+          const memo = dayMemo(m.s.id, d);
+          const cts = contactsFor(m.s.id, d);
+          if (st !== 'present' || memo) notes.push({ d, m, text: `${st !== 'present' ? ST[st].label : ''}${memo ? '：' + memo : (cts[0]?.reason ? '：' + cts[0].reason : '')}` });
+        }
+        html += range(1, P).map((p, i) => {
+          const subj = cellSubject(m, d, p);
+          if (rec && subj) { const k = pState(m.s.id, d, p); if (k === 'auto' || k === 'kekka') kk++; }
+          return periodCell(m, d, p, !hasHR && i === 0 ? 'daystart' : '');
+        }).join('');
+        return html;
+      }).join('');
+      return `<tr><td class="nm">${esc(whoFull(m))}</td>${cells}
+        <td class="tot daystart">${ab || ''}</td><td class="tot">${la || ''}</td><td class="tot">${ea || ''}</td><td class="tot">${kk || ''}</td></tr>`;
+    }).join('');
+    notes.sort((a, b) => a.d.localeCompare(b.d) || a.m.s.no - b.m.s.no);
+    $('weekBody').innerHTML = `<div class="table-wrap"><table class="grid week">${head1}${head2}<tbody>${body ||
+      '<tr><td class="muted">生徒がいません</td></tr>'}</tbody></table></div>
+      <div class="legend">HR：空欄＝出席 ${STATUSES.slice(1).map(s => `<span style="color:${s.color};font-weight:600">${s.mark}</span>＝${s.label}`).join(' ')}</div>
+      <div class="legend">${legendP()}</div>
+      <h3>この週の欠席・遅刻・早退と理由</h3>
+      ${notes.length ? `<table class="grid wide"><thead><tr><th>日付</th><th>生徒</th><th class="left">内容・理由</th></tr></thead><tbody>${notes.map(n =>
+        `<tr><td>${jpDate(n.d)}</td><td class="left">${esc(whoFull(n.m))}</td><td class="left">${esc(n.text)}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="muted">ありません</p>'}`;
+  }
+  function subjHead(d, p) {
+    const t = tgt();
+    return t.kind === 'class' ? classSubject(t.obj, d, p) : (courseMeets(t.obj, d, p) ? t.obj.name : '');
+  }
+
+  function renderWeekSchool() {
+    const classes = [...db.classes].sort(byName);
+    const days = weekDays(classes);
+    $('weekTitle').textContent = `全クラス　${jpDate(days[0])} 〜 ${jpDate(days[days.length - 1])}`;
+    // 学年ごとに並べ、学年計の列を入れる
+    const cols = [];
+    let curG = null, gList = [];
+    const gradeOf = c => (norm(c.name).match(/^(\d+)/) || [])[1] || null;
+    classes.forEach(c => {
+      const g = gradeOf(c);
+      if (curG !== null && g !== curG && gList.length) { cols.push({ sub: true, label: `${curG}年計`, list: gList }); gList = []; }
+      cols.push({ c }); curG = g; if (g) gList.push(c);
+    });
+    if (curG && gList.length) cols.push({ sub: true, label: `${curG}年計`, list: gList });
+    const hasGrades = cols.some(x => x.sub);
+    if (!hasGrades) for (let i = cols.length - 1; i >= 0; i--) if (cols[i].sub) cols.splice(i, 1);
+    cols.push({ sub: true, label: '合計', list: classes });
+
+    const statsOf = (c, d) => {
+      const rec = recOf(c.id, d); const n = c.students.length;
+      const cnt = Object.fromEntries(STATUSES.map(s => [s.key, 0]));
+      if (rec) c.students.forEach(s => cnt[rec.att?.[s.id]?.s || 'present']++);
+      return { rec: !!rec, n, cnt, attend: n - cnt.absent - cnt.mourning - cnt.suspend };
+    };
+    const ROWS = [
+      { label: '在籍', f: x => x.n },
+      { label: '出席', f: x => x.attend },
+      ...STATUSES.slice(1).map(s => ({ label: s.label, f: x => x.cnt[s.key], color: s.color })),
+    ];
+    $('weekBody').innerHTML = days.map(d => {
+      const per = Object.fromEntries(classes.map(c => [c.id, statsOf(c, d)]));
+      const agg = list => list.reduce((a, c) => {
+        const x = per[c.id]; a.n += x.n; a.attend += x.rec ? x.attend : 0; a.rec = a.rec && x.rec;
+        STATUSES.forEach(s => a.cnt[s.key] += x.cnt[s.key]); return a;
+      }, { n: 0, attend: 0, rec: true, cnt: Object.fromEntries(STATUSES.map(s => [s.key, 0])) });
+      const colStats = cols.map(col => col.c ? per[col.c.id] : agg(col.list));
+      const head = `<tr><th class="nm">${jpDate(d)}</th>${cols.map(col => `<th class="${col.sub ? 'sub' : ''}">${esc(col.c ? col.c.name : col.label)}</th>`).join('')}</tr>
+        <tr><th class="nm muted">担任</th>${cols.map(col => `<td class="${col.sub ? 'sub' : ''} muted">${col.c ? esc(col.c.teacher) : ''}</td>`).join('')}</tr>`;
+      const rows = ROWS.map(r => `<tr><th class="nm" style="${r.color ? 'color:' + r.color : ''}">${r.label}</th>${colStats.map((x, i) => {
+        const sub = cols[i].sub;
+        if (!sub && !x.rec && r.label !== '在籍') return `<td class="off">${r.label === '出席' ? '未' : ''}</td>`;
+        const v = r.f(x);
+        return `<td class="${sub ? 'sub' : ''}" style="${r.color && v ? 'color:' + r.color + ';font-weight:600' : ''}">${v || (r.label === '在籍' || r.label === '出席' ? v : '')}</td>`;
+      }).join('')}</tr>`).join('');
+      const names = `<tr><th class="nm">欠席・遅刻・早退・出停者</th>${cols.map(col => {
+        if (col.sub) return '<td class="sub"></td>';
+        const rec = recOf(col.c.id, d); if (!rec) return '<td class="off"></td>';
+        const items = [...col.c.students].sort((a, b) => a.no - b.no).filter(s => (rec.att?.[s.id]?.s || 'present') !== 'present')
+          .map(s => { const a = rec.att[s.id]; return `<div style="color:${ST[a.s].color}">${s.no} ${esc(s.name)}（${ST[a.s].label}）</div>${a.memo ? `<div class="muted">${esc(a.memo)}</div>` : ''}`; });
+        return `<td class="left" style="vertical-align:top;font-size:12px">${items.join('')}</td>`;
+      }).join('')}</tr>`;
+      return `<div class="day-block"><div class="table-wrap"><table class="grid">${head}${rows}${names}</table></div></div>`;
+    }).join('') + '<p class="muted">※ 出席＝在籍 − 欠席 − 忌引 − 出停（公欠・遅刻・早退は出席に含む）。「未」はその日の出欠が未入力のクラスです。</p>';
+  }
+
+  // ==================== 出力：個人別 ====================
+  let personId = null;
+  $('personSelect').addEventListener('change', e => { personId = e.target.value; render(); });
+  const movePerson = n => { const l = members(); const i = l.findIndex(m => m.s.id === personId); const m = l[(i + n + l.length) % l.length]; if (m) { personId = m.s.id; render(); } };
+  $('prevPerson').onclick = () => movePerson(-1);
+  $('nextPerson').onclick = () => movePerson(1);
+  function renderPerson() {
+    const list = members();
+    if (!list.some(m => m.s.id === personId)) personId = list[0]?.s.id || null;
+    $('personSelect').innerHTML = list.map(m => `<option value="${m.s.id}" ${m.s.id === personId ? 'selected' : ''}>${esc(whoFull(m))}</option>`).join('');
+    if (!personId) { $('personBody').innerHTML = '<p class="muted">生徒がいません</p>'; return; }
+    const m = IDX[personId]; const sid = personId;
+    const from = $('rFrom').value, to = $('rTo').value;
+    const ds = dayStats(sid, from, to);
+    const ks = kekkaStats(sid, from, to);
+    const order = subjectOrder([m]); const subjects = [...order.filter(s => s in ks), ...Object.keys(ks).filter(s => !order.includes(s))];
+    const courses = db.courses.filter(c => c.studentIds.includes(sid)).map(c => c.name);
+    const stat = (l, v, color) => `<div class="stat"><div class="v" style="${color ? 'color:' + color : ''}">${v}</div><div class="l">${l}</div></div>`;
+
+    // 出来事の一覧
+    const R = db.records[m.c.id] || {};
+    const events = Object.keys(R).filter(d => (!from || d >= from) && (!to || d <= to)).sort().map(d => {
+      const st = dayStatus(sid, d);
+      const ps = range(1, m.c.periods).map(p => ({ p, subj: studentSubject(sid, d, p), k: pState(sid, d, p) }))
+        .filter(x => x.subj && (x.k === 'kekka' || x.k === 'late' || x.k === 'early'));
+      const memo = dayMemo(sid, d);
+      const cts = contactsFor(sid, d);
+      if (st === 'present' && !ps.length && !memo && !cts.length) return null;
+      return `<tr><td>${jpDate(d)}</td>
+        <td style="color:${ST[st].color};font-weight:600">${st === 'present' ? '' : ST[st].label}</td>
+        <td class="left">${ps.map(x => `<span style="color:${PST[x.k].color}">${x.p}限 ${esc(x.subj)} ${PST[x.k].label}</span>`).join('<br>')}</td>
+        <td class="left">${esc(memo)}${cts.map(ct => `<div class="muted">📩 ${ST[ct.type].label} ${esc(ct.reason)}（${esc(ct.via)}）</div>`).join('')}</td></tr>`;
+    }).filter(Boolean);
+
+    $('personBody').innerHTML = `
+      <h2 style="margin-top:14px">${esc(m.c.name)}　${m.s.no}番　${esc(m.s.name)}</h2>
+      <p class="muted">${rangeText()}${courses.length ? '　選択：' + courses.map(esc).join('・') : ''}</p>
+      <div class="stats">
+        ${stat('授業日数', ds.days)}${stat('出席すべき日数', ds.should)}${stat('出席日数', ds.attended, 'var(--s-present)')}
+        ${STATUSES.slice(1).map(s => stat(s.label, ds.cnt[s.key], ds.cnt[s.key] ? s.color : '')).join('')}
+        ${stat('欠課時数（計）', Object.values(ks).reduce((a, o) => a + o.n, 0), 'var(--s-kekka)')}
+      </div>
+      <h3>教科ごとの欠課時数</h3>
+      ${subjects.length ? `<table class="grid"><thead><tr><th class="left">教科・講座</th><th>授業時数</th><th>欠課</th><th>うち遅刻・早退換算</th><th>遅刻・早退</th><th>上限目安</th><th>あと</th></tr></thead><tbody>${subjects.map(s => {
+        const o = ks[s]; const lim = Math.floor(o.h / db.settings.kekkaRatio);
+        return `<tr><td class="left">${esc(s)}</td><td>${o.h}</td><td class="${kekkaClass(o.n, o.h)}">${o.n}</td><td>${o.n - o.k}</td><td>${o.le}</td><td>${lim}</td><td>${Math.max(0, lim - o.n)}</td></tr>`;
+      }).join('')}</tbody></table>` : '<p class="muted">この期間の授業記録がありません</p>'}
+      <p class="muted">※ 上限目安＝授業時数の 1/${db.settings.kekkaRatio}（これまでに行った授業時数に対する値です）。</p>
+      <h3>欠席・遅刻・早退・欠課の記録と理由</h3>
+      ${events.length ? `<table class="grid wide"><thead><tr><th>日付</th><th>HR</th><th class="left">授業</th><th class="left">理由・メモ・連絡</th></tr></thead><tbody>${events.join('')}</tbody></table>`
+        : '<p class="muted">記録はありません</p>'}`;
+  }
+
+  // ==================== 出力：学期別合計 ====================
+  function renderTerm() {
+    const nowFy = fiscalYear(new Date());
+    const sel = Number($('termYear').value) || nowFy;
+    $('termYear').innerHTML = range(nowFy - 3, nowFy + 1).map(y => `<option value="${y}" ${y === sel ? 'selected' : ''}>${y}年度</option>`).join('');
+    const { terms, rows } = computeTerm(sel);
+    $('termTitle').textContent = `${tgt().name}　${sel}年度　学期別合計`;
+    const COLS = ['出席すべき', '出席', '欠席', '遅刻', '早退', '公欠', '忌引', '出停', '欠課'];
+    const head = `<tr><th class="nm" rowspan="2">生徒</th>${terms.map(t => `<th colspan="${COLS.length}" class="daystart">${esc(t.name)}<br><span class="muted">${t.from.slice(5).replace('-', '/')}〜${t.to.slice(5).replace('-', '/')}</span></th>`).join('')}</tr>
+      <tr>${terms.map(() => COLS.map((c, i) => `<th class="${i === 0 ? 'daystart' : ''}">${c}</th>`).join('')).join('')}</tr>`;
+    const body = rows.map(r => `<tr><td class="nm">${esc(whoFull(r.m))}</td>${r.vals.map((v, ti) => v.map((x, i) =>
+      `<td class="${i === 0 ? 'daystart' : ''} ${ti === r.vals.length - 1 ? 'tot' : ''}" ${i === 8 && x.warn ? `style="color:#b02a2a;font-weight:700" title="上限目安を超えた教科があります"` : ''}>${x.v === 0 && i > 1 ? '' : x.v}</td>`).join('')).join('')}</tr>`).join('');
+    $('termTable').innerHTML = `<thead>${head}</thead><tbody>${body || '<tr><td class="muted">生徒がいません</td></tr>'}</tbody>`;
+  }
+  function computeTerm(fy) {
+    const terms = [...termRanges(fy), { name: '年間', from: `${fy}-04-01`, to: `${fy + 1}-03-31` }];
+    const rows = members().map(m => ({
+      m, vals: terms.map(t => {
+        const d = dayStats(m.s.id, t.from, t.to); const k = kekkaStats(m.s.id, t.from, t.to);
+        const kk = Object.values(k).reduce((a, o) => a + o.n, 0);
+        const warn = Object.values(k).some(o => kekkaClass(o.n, o.h) === 'over');
+        return [d.should, d.attended, d.cnt.absent, d.cnt.late, d.cnt.early, d.cnt.official, d.cnt.mourning, d.cnt.suspend, kk].map((v, i) => ({ v, warn: i === 8 && warn }));
+      }),
+    }));
+    return { terms, rows };
+  }
+  $('termYear').addEventListener('change', render);
+  $('exportTerm').onclick = () => {
+    const fy = Number($('termYear').value); const { terms, rows } = computeTerm(fy);
+    const COLS = ['出席すべき日数', '出席日数', '欠席', '遅刻', '早退', '公欠', '忌引', '出停', '欠課時数'];
+    const lines = [csvLine(['クラス', '番号', '氏名', ...terms.flatMap(t => COLS.map(c => `${t.name} ${c}`))])];
+    rows.forEach(r => lines.push(csvLine([r.m.c.name, r.m.s.no, r.m.s.name, ...r.vals.flat().map(x => x.v)])));
+    download(`学期別合計_${tgt().name}_${fy}年度.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+  };
+
+  // ==================== 出力：月間 ====================
+  const now = new Date();
+  $('monthInput').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  const shiftMonth = n => { const [y, m] = $('monthInput').value.split('-').map(Number); const d = new Date(y, m - 1 + n, 1);
+    $('monthInput').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; render(); };
+  $('prevMonth').onclick = () => shiftMonth(-1);
+  $('nextMonth').onclick = () => shiftMonth(1);
+  $('monthInput').addEventListener('change', render);
+  function computeMonth() {
+    const [y, m] = $('monthInput').value.split('-').map(Number);
+    const last = new Date(y, m, 0).getDate();
+    const days = range(1, last).map(i => ({ i, date: `${y}-${pad(m)}-${pad(i)}`, wd: new Date(y, m - 1, i).getDay() }));
+    const from = days[0].date, to = days[days.length - 1].date;
+    const rows = members().map(mm => {
+      const marks = days.map(d => recOf(mm.c.id, d.date) ? dayStatus(mm.s.id, d.date) : null);
+      return { m: mm, marks, ds: dayStats(mm.s.id, from, to) };
+    });
+    return { y, m, days, rows };
+  }
+  function renderMonth() {
+    const { y, m, days, rows } = computeMonth();
+    const t = tgt();
+    const sd = t.kind === 'class' ? `　授業日数 ${days.filter(d => recOf(t.obj.id, d.date)).length}日` : '';
+    $('monthTitle').textContent = `${t.name}　${y}年${m}月${sd}`;
+    const head = `<tr><th class="nm">生徒</th>${days.map(d => `<th class="${d.wd === 0 ? 'sun' : d.wd === 6 ? 'sat' : ''}">${d.i}<br>${WEEK[d.wd]}</th>`).join('')}
+      <th>欠席</th><th>遅刻</th><th>早退</th><th>公欠</th><th>忌引</th><th>出停</th><th>出席すべき<br>日数</th><th>出席<br>日数</th></tr>`;
+    const body = rows.map(r => `<tr><td class="nm">${esc(whoFull(r.m))}</td>${r.marks.map((k, i) => {
+      if (!k) return '<td class="off"></td>';
+      const memo = dayMemo(r.m.s.id, days[i].date);
+      return `<td style="color:${ST[k].color};font-weight:600" ${memo ? `title="${esc(memo)}"` : ''}>${ST[k].mark}</td>`;
+    }).join('')}${['absent', 'late', 'early', 'official', 'mourning', 'suspend'].map(k => `<td class="tot">${r.ds.cnt[k]}</td>`).join('')}
+      <td class="tot">${r.ds.should}</td><td class="tot">${r.ds.attended}</td></tr>`).join('');
+    $('monthTable').innerHTML = `<thead>${head}</thead><tbody>${body || `<tr><td class="nm muted" colspan="${days.length + 9}">生徒がいません</td></tr>`}</tbody>`;
+    $('monthLegend').innerHTML = '空欄＝出席　灰色＝記録なし（授業日でない日）　' +
+      STATUSES.slice(1).map(s => `<span style="color:${s.color};font-weight:600">${s.mark}</span>＝${s.label}`).join('　');
+  }
+  $('exportMonth').onclick = () => {
+    const { y, m, days, rows } = computeMonth();
+    const lines = [csvLine(['クラス', '番号', '氏名', ...days.map(d => `${d.i}日`), '欠席', '遅刻', '早退', '公欠', '忌引', '出停', '出席すべき日数', '出席日数'])];
+    rows.forEach(r => lines.push(csvLine([r.m.c.name, r.m.s.no, r.m.s.name, ...r.marks.map(k => k ? (ST[k].mark || '○') : ''),
+      ...['absent', 'late', 'early', 'official', 'mourning', 'suspend'].map(k => r.ds.cnt[k]), r.ds.should, r.ds.attended])));
+    download(`出席簿_${tgt().name}_${y}-${pad(m)}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+  };
+
+  // ==================== 出力：欠課時数 ====================
+  function computeKekka() {
+    const from = $('rFrom').value, to = $('rTo').value; const list = members();
+    const per = Object.fromEntries(list.map(m => [m.s.id, kekkaStats(m.s.id, from, to)]));
+    let subjects;
+    if (isCourse()) subjects = [tgt().obj.name];
+    else {
+      const all = new Set(list.flatMap(m => Object.keys(per[m.s.id])));
+      const order = subjectOrder(list);
+      subjects = [...order.filter(s => all.has(s)), ...[...all].filter(s => !order.includes(s)).sort((a, b) => a.localeCompare(b, 'ja'))];
+    }
+    return { list, per, subjects };
+  }
+  function renderKekka() {
+    const { list, per, subjects } = computeKekka();
+    $('kekkaTitle').textContent = `${tgt().name}　欠課時数（${rangeText()}）`;
+    if (!subjects.length || !list.some(m => subjects.some(s => per[m.s.id][s]))) {
+      $('kekkaTable').innerHTML = `<tbody><tr><td class="muted" style="padding:14px;white-space:normal">この期間に授業の記録がありません。
+        「設定」で時間割を登録し、「入力」で出欠を確定すると集計されます。</td></tr></tbody>`;
+      return;
+    }
+    const head = `<tr><th class="nm">生徒</th>${subjects.map(s => `<th>${esc(s)}</th>`).join('')}<th>合計</th></tr>`;
+    const body = list.map(m => {
+      let total = 0;
+      const cells = subjects.map(s => {
+        const o = per[m.s.id][s];
+        if (!o) return '<td class="off"></td>';
+        total += o.n;
+        return `<td class="${kekkaClass(o.n, o.h)}" title="${esc(s)}：欠課 ${o.n} / 授業 ${o.h}時間（上限目安 ${Math.floor(o.h / db.settings.kekkaRatio)}）、遅刻・早退 ${o.le}回">${o.n}<small>/${o.h}</small>${o.le ? `<small>遅早${o.le}</small>` : ''}</td>`;
+      }).join('');
+      return `<tr><td class="nm">${esc(whoFull(m))}</td>${cells}<td class="tot">${total}</td></tr>`;
+    }).join('');
+    $('kekkaTable').innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+  }
+  $('exportKekka').onclick = () => {
+    const { list, per, subjects } = computeKekka();
+    const lines = [csvLine(['クラス', '番号', '氏名', ...subjects.flatMap(s => [`${s} 欠課`, `${s} 授業時数`, `${s} 遅刻早退`]), '欠課合計'])];
+    list.forEach(m => {
+      const vs = subjects.map(s => per[m.s.id][s]);
+      lines.push(csvLine([m.c.name, m.s.no, m.s.name, ...vs.flatMap(o => o ? [o.n, o.h, o.le] : ['', '', '']), vs.reduce((a, o) => a + (o?.n || 0), 0)]));
+    });
+    download(`欠課時数_${tgt().name}_${$('rFrom').value}_${$('rTo').value}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+  };
+
+  // ==================== 設定 ====================
+  const nextNo = c => c.students.reduce((mx, s) => Math.max(mx, s.no), 0) + 1;
+  function renderSettings() {
+    const t = tgt();
+    $('classSettings').classList.toggle('hidden', t.kind !== 'class');
+    $('courseSettings').classList.toggle('hidden', t.kind !== 'course');
+    $('groupList').innerHTML = [...groupSet()].map(g => `<option value="${esc(g)}">`).join('');
+    if (t.kind === 'class') {
+      const c = t.obj;
+      $('className').value = c.name; $('classTeacher').value = c.teacher;
+      $('rosterBody').innerHTML = [...c.students].sort((a, b) => a.no - b.no).map(s => `<tr data-id="${s.id}">
+        <td><input type="number" min="1" value="${s.no}" data-f="no"></td>
+        <td><input type="text" value="${esc(s.name)}" data-f="name"></td>
+        <td><button class="btn danger small" data-act="del">削除</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">まだ生徒がいません</td></tr>';
+      $('newNo').value = nextNo(c);
+      $('periodCount').innerHTML = options(1, 8, c.periods);
+      $('useSat').checked = !!c.useSat;
+      const wds = c.useSat ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+      $('ttTable').innerHTML = `<thead><tr><th></th>${wds.map(w => `<th>${WEEK[w]}</th>`).join('')}</tr></thead><tbody>` +
+        range(1, c.periods).map(p => `<tr><th>${p}限</th>${wds.map(w =>
+          `<td><input type="text" list="subjList" data-k="${w}-${p}" value="${esc(c.timetable[`${w}-${p}`])}"></td>`).join('')}</tr>`).join('') + '</tbody>';
+    } else {
+      const co = t.obj;
+      $('courseName').value = co.name; $('courseGroup').value = co.group; $('courseTeacher').value = co.teacher;
+      $('memberCount').textContent = `（${co.studentIds.length}人）`;
+      $('memberEdit').innerHTML = [...db.classes].sort(byName).map(c => {
+        const ss = [...c.students].sort((a, b) => a.no - b.no);
+        const n = ss.filter(s => co.studentIds.includes(s.id)).length;
+        return `<details class="member-box" data-cid="${c.id}" ${n || openMember.has(c.id) ? 'open' : ''}><summary><b>${esc(c.name)}</b> <span class="muted">${n}人選択</span>
+          <button class="btn small" data-allc="${c.id}" style="margin-left:8px">全員</button><button class="btn small" data-nonec="${c.id}">解除</button></summary>
+          <div class="names">${ss.map(s => `<label><input type="checkbox" data-mem="${s.id}" ${co.studentIds.includes(s.id) ? 'checked' : ''}> ${s.no} ${esc(s.name)}</label>`).join('') || '<span class="muted">生徒なし</span>'}</div></details>`;
+      }).join('');
+    }
+    // 座席
+    const seating = t.obj.seating; const list = members();
+    $('seatTitle').textContent = `座席表（${t.name}）`;
+    $('seatRows').innerHTML = options(1, 10, seating.rows);
+    $('seatCols').innerHTML = options(1, 10, seating.cols);
+    const bySeat = {};
+    Object.entries(seating.seats).forEach(([sid, p]) => { bySeat[`${p.r}-${p.c}`] = sid; });
+    $('seatEdit').style.gridTemplateColumns = `repeat(${seating.cols}, minmax(0, 1fr))`;
+    let html = '';
+    for (let r = 0; r < seating.rows; r++) for (let c = 0; c < seating.cols; c++) {
+      const cur = bySeat[`${r}-${c}`] || '';
+      html += `<select data-seat="${r}-${c}"><option value="">（空席）</option>${list.map(m =>
+        `<option value="${m.s.id}" ${m.s.id === cur ? 'selected' : ''}>${esc(who(m))} ${esc(m.s.name)}</option>`).join('')}</select>`;
+    }
+    $('seatEdit').innerHTML = html;
+    // 学期
+    $('termBody').innerHTML = db.settings.terms.map((tm, i) => `<tr data-i="${i}">
+      <td><input type="text" value="${esc(tm.name)}" data-tf="name" style="width:100px"></td>
+      <td><input type="text" value="${esc(tm.start)}" data-tf="start" style="width:80px" placeholder="04-01"></td>
+      <td><input type="text" value="${esc(tm.end)}" data-tf="end" style="width:80px" placeholder="08-31"></td>
+      <td><button class="btn danger small" data-deltm="${i}">削除</button></td></tr>`).join('');
+  }
+  function renderSubjList() {
+    const set = new Set();
+    db.classes.forEach(c => Object.values(c.timetable).forEach(v => v && set.add(v)));
+    groupSet().forEach(g => set.add(g));
+    ['国語', '数学', '英語', '理科', '社会', '体育', '保健', '芸術', '家庭', '情報', 'LHR', '総探'].forEach(s => set.add(s));
+    $('subjList').innerHTML = [...set].map(s => `<option value="${esc(s)}">`).join('');
+  }
+
+  $('addClass').onclick = () => {
+    const name = prompt('クラス名（例：2-1）'); if (!name?.trim()) return;
+    const c = newClass(name.trim()); db.classes.push(c); db.target = { kind: 'class', id: c.id };
+    save(); render(); toast('クラスを追加しました');
+  };
+  $('addCourse').onclick = () => {
+    const name = prompt('講座名（例：物理）'); if (!name?.trim()) return;
+    const group = prompt('選択群の名前（例：理科選択）\n同じ時間に並行して行う講座には同じ名前を付けます', [...groupSet()][0] || '') || '';
+    const co = { id: uid(), name: name.trim(), group: group.trim(), teacher: '', studentIds: [], seating: newSeating() };
+    db.courses.push(co); db.target = { kind: 'course', id: co.id }; mode = 'settings';
+    save(); render(); toast('講座を追加しました。受講する生徒を選んでください');
+  };
+  $('saveClass').onclick = () => {
+    const c = tgt().obj; const v = $('className').value.trim(); if (!v) return;
+    c.name = v; c.teacher = $('classTeacher').value.trim(); save(); render(); toast('保存しました');
+  };
+  $('deleteClass').onclick = () => {
+    if (db.classes.length <= 1) return toast('クラスが1つしかないため削除できません');
+    const c = tgt().obj;
+    if (!confirm(`「${c.name}」と、その名簿・出欠記録・連絡をすべて削除しますか？`)) return;
+    const ids = new Set(c.students.map(s => s.id));
+    db.courses.forEach(co => { co.studentIds = co.studentIds.filter(id => !ids.has(id)); ids.forEach(id => delete co.seating.seats[id]); });
+    delete db.records[c.id]; delete db.contacts[c.id];
+    db.classes = db.classes.filter(x => x.id !== c.id); db.target = { kind: 'class', id: db.classes[0].id };
+    save(); render();
+  };
+  $('saveCourse').onclick = () => {
+    const co = tgt().obj; const v = $('courseName').value.trim(); if (!v) return;
+    co.name = v; co.group = $('courseGroup').value.trim(); co.teacher = $('courseTeacher').value.trim();
+    save(); render(); toast('保存しました');
+  };
+  $('deleteCourse').onclick = () => {
+    const co = tgt().obj;
+    if (!confirm(`講座「${co.name}」を削除しますか？（生徒の出欠記録は残ります）`)) return;
+    db.courses = db.courses.filter(x => x.id !== co.id); delete db.courseDone[co.id];
+    db.target = { kind: 'class', id: db.classes[0].id }; save(); render();
+  };
+  const openMember = new Set();
+  $('memberEdit').addEventListener('toggle', e => {
+    const id = e.target.dataset?.cid; if (!id) return;
+    if (e.target.open) openMember.add(id); else openMember.delete(id);
+  }, true);
+  $('memberEdit').addEventListener('change', e => {
+    const sid = e.target.dataset.mem; if (!sid) return;
+    const co = tgt().obj;
+    if (e.target.checked) { if (!co.studentIds.includes(sid)) co.studentIds.push(sid); }
+    else { co.studentIds = co.studentIds.filter(x => x !== sid); delete co.seating.seats[sid]; }
+    save(); render();
+  });
+  $('memberEdit').addEventListener('click', e => {
+    const all = e.target.dataset.allc, none = e.target.dataset.nonec; if (!all && !none) return;
+    e.preventDefault();
+    const co = tgt().obj; const c = db.classes.find(x => x.id === (all || none));
+    const ids = c.students.map(s => s.id);
+    if (all) ids.forEach(id => { if (!co.studentIds.includes(id)) co.studentIds.push(id); });
+    else { co.studentIds = co.studentIds.filter(id => !ids.includes(id)); ids.forEach(id => delete co.seating.seats[id]); }
+    save(); render();
+  });
+
+  $('rosterBody').addEventListener('change', e => {
+    const tr = e.target.closest('tr'); const s = IDX[tr?.dataset.id]?.s; if (!s) return;
+    if (e.target.dataset.f === 'no') s.no = parseInt(e.target.value, 10) || s.no;
+    if (e.target.dataset.f === 'name') { const v = e.target.value.trim(); if (v) s.name = v; }
+    save(); render(); toast('保存しました');
+  });
+  $('rosterBody').addEventListener('click', e => {
+    if (e.target.dataset.act !== 'del') return;
+    const id = e.target.closest('tr').dataset.id; const { s, c } = IDX[id];
+    if (!confirm(`${s.no}番 ${s.name} を名簿から削除しますか？\n（この生徒の出欠・授業チェック・連絡も削除されます）`)) return;
+    c.students = c.students.filter(x => x.id !== id);
+    Object.values(db.records[c.id] || {}).forEach(day => { delete day.att?.[id]; Object.values(day.kk || {}).forEach(m => delete m[id]); });
+    db.contacts[c.id] = contactsOf(c.id).filter(x => x.sid !== id);
+    db.courses.forEach(co => { co.studentIds = co.studentIds.filter(x => x !== id); delete co.seating.seats[id]; });
+    delete c.seating.seats[id];
+    save(); render();
+  });
+  $('addStudent').onclick = () => {
+    const c = tgt().obj; const name = $('newName').value.trim(); if (!name) return $('newName').focus();
+    c.students.push({ id: uid(), no: parseInt($('newNo').value, 10) || nextNo(c), name });
+    $('newName').value = ''; save(); render(); $('newName').focus();
+  };
+  $('newName').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) $('addStudent').click(); });
+  $('bulkAdd').onclick = () => {
+    const c = tgt().obj;
+    const lines = $('bulkText').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    let added = 0;
+    lines.forEach(line => {
+      const parts = line.split(/[,\t，]/).map(p => p.trim()).filter(Boolean);
+      let no, name;
+      if (parts.length >= 2 && /^\d+$/.test(parts[0])) { no = parseInt(parts[0], 10); name = parts.slice(1).join(' '); }
+      else { no = nextNo(c); name = parts.join(' '); }
+      if (name) { c.students.push({ id: uid(), no, name }); added++; }
+    });
+    $('bulkText').value = ''; save(); render(); toast(`${added}人を追加しました`);
+  };
+  $('periodCount').addEventListener('change', e => { tgt().obj.periods = Number(e.target.value); save(); render(); });
+  $('useSat').addEventListener('change', e => { tgt().obj.useSat = e.target.checked; save(); render(); });
+  $('ttTable').addEventListener('change', e => {
+    const k = e.target.dataset.k; if (!k) return;
+    const v = e.target.value.trim(); const tt = tgt().obj.timetable;
+    if (v) tt[k] = v; else delete tt[k];
+    save(); renderSubjList(); toast(groupSet().has(v) ? `選択群「${v}」として保存しました` : '時間割を保存しました');
+  });
+  $('seatRows').addEventListener('change', e => { tgt().obj.seating.rows = Number(e.target.value); save(); render(); });
+  $('seatCols').addEventListener('change', e => { tgt().obj.seating.cols = Number(e.target.value); save(); render(); });
+  $('seatEdit').addEventListener('change', e => {
+    const [r, c] = e.target.dataset.seat.split('-').map(Number); const seats = tgt().obj.seating.seats;
+    Object.keys(seats).forEach(sid => { if (seats[sid].r === r && seats[sid].c === c) delete seats[sid]; });
+    if (e.target.value) seats[e.target.value] = { r, c };
+    save(); render();
+  });
+  $('autoSeat').onclick = () => {
+    const st = tgt().obj.seating; const list = members();
+    if (list.length > st.rows * st.cols && !confirm('席の数より生徒が多いため、一部の生徒は配置されません。続けますか？')) return;
+    st.seats = {};
+    list.forEach((m, i) => { const col = Math.floor(i / st.rows); if (col < st.cols) st.seats[m.s.id] = { r: i % st.rows, c: col }; });
+    save(); render(); toast('番号順に配置しました');
+  };
+  $('clearSeat').onclick = () => { if (!confirm('座席の配置をすべて解除しますか？')) return; tgt().obj.seating.seats = {}; save(); render(); };
+
+  $('termBody').addEventListener('change', e => {
+    const i = Number(e.target.closest('tr').dataset.i); const f = e.target.dataset.tf; if (!f) return;
+    let v = e.target.value.trim();
+    if (f !== 'name') { const m = norm(v).match(/^(\d{1,2})[\-\/月](\d{1,2})/); if (!m) return toast('「04-01」の形で入れてください'); v = `${pad(m[1])}-${pad(m[2])}`; }
+    db.settings.terms = db.settings.terms.map((t, j) => j === i ? { ...t, [f]: v } : t);
+    save(); render(); toast('学期を保存しました');
+  });
+  $('termBody').addEventListener('click', e => {
+    const i = e.target.dataset.deltm; if (i === undefined) return;
+    if (db.settings.terms.length <= 1) return toast('学期は1つ以上必要です');
+    db.settings.terms = db.settings.terms.filter((_, j) => j !== Number(i)); save(); render();
+  });
+  $('addTerm').onclick = () => { db.settings.terms = [...db.settings.terms, { name: '新しい学期', start: '04-01', end: '03-31' }]; save(); render(); };
+
+  $('backupBtn').onclick = () => download(`出席簿バックアップ_${fmtDate(new Date())}.json`, JSON.stringify(db, null, 2), 'application/json');
+  $('restoreFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!Array.isArray(d.classes) || typeof d.records !== 'object') throw new Error('形式が違います');
+      if (!confirm('現在のデータをバックアップの内容で置き換えますか？')) return;
+      db = normalize(d); save(); render(); toast('復元しました');
+    } catch (err) { alert('復元に失敗しました：' + err.message); }
+    e.target.value = '';
+  });
+
+  // ==================== 描画 ====================
+  function render() {
+    tgt();
+    renderTargetSelect();
+    document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    ['input', 'confirm', 'output', 'settings'].forEach(m => $('mode-' + m).classList.toggle('hidden', m !== mode));
+    $('dateBar').classList.toggle('hidden', !(mode === 'input' || mode === 'confirm'));
+    ['input', 'output'].forEach(m => document.querySelectorAll(`#mode-${m} .subnav button`).forEach(b => b.classList.toggle('active', b.dataset.sub === sub[m])));
+    ['check', 'contact'].forEach(s => $('sub-' + s).classList.toggle('hidden', sub.input !== s));
+    ['week', 'person', 'term', 'month', 'kekka'].forEach(s => $('sub-' + s).classList.toggle('hidden', sub.output !== s));
+    $('rangeBar').classList.toggle('hidden', !(mode === 'output' && (sub.output === 'person' || sub.output === 'kekka')));
+    renderSubjList(); renderDateState(); renderBadges();
+    if (mode === 'input') { if (sub.input === 'check') renderCheck(); else renderContact(); }
+    if (mode === 'confirm') renderConfirm();
+    if (mode === 'output') {
+      if (sub.output === 'person' || sub.output === 'kekka') renderRangeBar();
+      ({ week: renderWeek, person: renderPerson, term: renderTerm, month: renderMonth, kekka: renderKekka })[sub.output]();
+    }
+    if (mode === 'settings') renderSettings();
+  }
+  render();
+})();
+</script>
+</body>
+</html>
